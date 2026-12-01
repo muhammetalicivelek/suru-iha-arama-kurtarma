@@ -1,0 +1,126 @@
+<?xml version="1.0" ?>
+<sdf version="1.8">
+  <world name="search_rescue">
+    <physics type="ode">
+      <max_step_size>0.004</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <!-- Yerçekimi, Manyetik Alan ve WGS84 Küresel Koordinat Başlangıcı -->
+    <gravity>0 0 -9.8</gravity>
+    <magnetic_field>6.0e-6 2.3e-5 -4.2e-5</magnetic_field>
+    <spherical_coordinates>
+      <surface_model>EARTH_WGS84</surface_model>
+      <world_frame_orientation>ENU</world_frame_orientation>
+      <latitude_deg>47.397742</latitude_deg>
+      <longitude_deg>8.545594</longitude_deg>
+      <elevation>0</elevation>
+    </spherical_coordinates>
+
+    <!-- Temel Gazebo Sistemleri -->
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-contact-system" name="gz::sim::systems::Contact"/>
+
+    <!-- PX4 Uçuş Sensör Eklentileri -->
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <plugin filename="gz-sim-air-pressure-system" name="gz::sim::systems::AirPressure"/>
+    <plugin filename="gz-sim-air-speed-system" name="gz::sim::systems::AirSpeed"/>
+    <plugin filename="gz-sim-magnetometer-system" name="gz::sim::systems::Magnetometer"/>
+    <plugin filename="gz-sim-navsat-system" name="gz::sim::systems::NavSat"/>
+
+    <!-- Kamera ve Render Sensörleri -->
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <!-- Rüzgar Eklentisi (Wind Effects) -->
+    <plugin filename="gz-sim-wind-effects-system" name="gz::sim::systems::WindEffects">
+      <force_approximation_scaling_factor>0.05</force_approximation_scaling_factor>
+      <horizontal>
+        <magnitude>
+          <time_for_rise>10</time_for_rise>
+          <linear_magnitude>2.0</linear_magnitude>
+        </magnitude>
+        <direction>
+          <time_for_rise>20</time_for_rise>
+          <angle>0.785</angle>
+        </direction>
+      </horizontal>
+      <vertical>
+        <noise type="gaussian">
+          <mean>0</mean>
+          <stddev>0.1</stddev>
+        </noise>
+      </vertical>
+    </plugin>
+
+    <!-- Güneş ve Zemin -->
+    <include>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Sun</uri>
+    </include>
+    <include>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Ground Plane</uri>
+    </include>
+
+    <!-- 60x60 m Arama Sahası Sınır Çizgileri (Yalnızca Görsel, Nötr Koyu Gri - YOLO Yanlış Pozitifini Önler) -->
+    <!-- Gazebo ENU: X = Doğu [0..60 m], Y = Kuzey [0..60 m] -->
+    <model name="search_zone_boundary">
+      <static>true</static>
+      <link name="boundary_link">
+        <visual name="south_border">
+          <pose>30 0 0.005 0 0 0</pose>
+          <geometry><box><size>60.3 0.20 0.01</size></box></geometry>
+          <material><ambient>0.28 0.28 0.28 1</ambient><diffuse>0.28 0.28 0.28 1</diffuse></material>
+        </visual>
+        <visual name="north_border">
+          <pose>30 60 0.005 0 0 0</pose>
+          <geometry><box><size>60.3 0.20 0.01</size></box></geometry>
+          <material><ambient>0.28 0.28 0.28 1</ambient><diffuse>0.28 0.28 0.28 1</diffuse></material>
+        </visual>
+        <visual name="west_border">
+          <pose>0 30 0.005 0 0 0</pose>
+          <geometry><box><size>0.20 60.3 0.01</size></box></geometry>
+          <material><ambient>0.28 0.28 0.28 1</ambient><diffuse>0.28 0.28 0.28 1</diffuse></material>
+        </visual>
+        <visual name="east_border">
+          <pose>60 30 0.005 0 0 0</pose>
+          <geometry><box><size>0.20 60.3 0.01</size></box></geometry>
+          <material><ambient>0.28 0.28 0.28 1</ambient><diffuse>0.28 0.28 0.28 1</diffuse></material>
+        </visual>
+        <!-- Sektör Ayırıcı Orta Çizgi (Doğu = 30 m -> Aşama 2 Sürü Bölme Sınırı) -->
+        <visual name="sector_divider">
+          <pose>30 30 0.004 0 0 0</pose>
+          <geometry><box><size>0.15 60.0 0.008</size></box></geometry>
+          <material><ambient>0.35 0.35 0.35 1</ambient><diffuse>0.35 0.35 0.35 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 1. KAZAZEDE #1 (Yaralı Sivil) -->
+    <!-- Gazebo ENU: Doğu=10.5 m, Kuzey=18.0 m | PX4 NED: Kuzey(X)=18.0 m, Doğu(Y)=10.5 m -->
+    <include>
+      <name>kazazede_1</name>
+      <pose>10.5 18.0 0 0 0 0</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Rescue Randy</uri>
+    </include>
+
+    <!-- 2. ARAMA-KURTARMA GÖREVLİSİ (Mavi Üniformalı Personel - Atlanacak) -->
+    <!-- Gazebo ENU: Doğu=23.0 m, Kuzey=35.0 m | PX4 NED: Kuzey(X)=35.0 m, Doğu(Y)=23.0 m -->
+    <include>
+      <name>kurtarma_gorevlisi</name>
+      <pose>23.0 35.0 0 0 0 0.5</pose>
+      <uri>model://rescue_worker_blue</uri>
+    </include>
+
+    <!-- 3. KAZAZEDE #2 (Yaralı Sivil) -->
+    <!-- Gazebo ENU: Doğu=43.2 m, Kuzey=42.0 m | PX4 NED: Kuzey(X)=42.0 m, Doğu(Y)=43.2 m -->
+    <include>
+      <name>kazazede_2</name>
+      <pose>43.2 42.0 0 0 0 -0.7</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Rescue Randy</uri>
+    </include>
+
+  </world>
+</sdf>

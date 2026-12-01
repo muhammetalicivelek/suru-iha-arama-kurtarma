@@ -1,0 +1,25 @@
+# ROS 2 Derleme ve Log Klasorleri
+build/
+install/
+log/
+
+# Harici PX4 Mesaj Paketi (kurulum.sh ile otomatik klonlanir)
+src/px4_msgs/
+
+# Python Onbellek Dosyalari
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# TUBITAK Rapor ve Basvuru Belgeleri (Kod deposuna dahil edilmez)
+TUBITAK_*.docx
+TUBITAK_*.pdf
+TUBITAK_*.txt
+TUBITAK_Yukleme_Gorselleri/
+t_bi_tak_2209_a_proje_ve_kodlama_haf_zas.md
+
+# Derlenmis TensorRT / ONNX Ciktilar ve Otomatik Indirilen Agirliklar
+*.pt
+*.onnx
+*.engine

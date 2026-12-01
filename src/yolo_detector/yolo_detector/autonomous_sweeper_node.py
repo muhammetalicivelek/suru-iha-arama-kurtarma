@@ -1,0 +1,622 @@
+#!/usr/bin/env python3
+import math
+import time
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy, DurabilityPolicy
+from geometry_msgs.msg import PointStamped
+from sensor_msgs.msg import NavSatFix, NavSatStatus
+from px4_msgs.msg import OffboardControlMode, TrajectorySetpoint, VehicleCommand, VehicleOdometry
+
+
+class AutonomousSweeperNode(Node):
+    """
+    Asama 1 (Hedef 3 & 4 Temeli):
+    - Boustrophedon (Zikzak) Hucresel Alan Tarama Rota Planlayici (%20 serit ortusmeli)
+    - 20 Hz PX4 Offboard Hiz Kontrolcusu (Ruzgar sapmasina karsi capraz iz duzeltmeli)
+    - Coklu Kazazede Hafizasi (3.0 m Mesafe Tekillestirme Kurali)
+    - Tespit Aninda 2 Saniye Havada Asili Kalarak (VERIFY_HOVER) Konum Dogrulama
+    """
+
+    EARTH_RADIUS = 6378137.0
+
+    STATE_WAIT_ODOM = "WAIT_ODOM"
+    STATE_WARMUP = "WARMUP"
+    STATE_TAKEOFF = "TAKEOFF"
+    STATE_SWEEP = "SWEEP"
+    STATE_VERIFY_HOVER = "VERIFY_HOVER"
+    STATE_RETURN_HOME = "RETURN_HOME"
+    STATE_COMPLETE = "MISSION_COMPLETE"
+
+    def __init__(self):
+        super().__init__('autonomous_sweeper_node')
+
+        # --- Gorev ve Alan Parametreleri (Asama 1: 60x60m Tek IHA | Asama 2: 30x60m Sektorler) ---
+        self.declare_parameter('drone_id', 'drone1')
+        self.declare_parameter('target_system_id', 1)
+        self.declare_parameter('north_min_m', 0.0)
+        self.declare_parameter('north_max_m', 60.0)
+        self.declare_parameter('east_min_m', 0.0)
+        self.declare_parameter('east_max_m', 60.0)
+        self.declare_parameter('altitude_m', 5.0)
+        self.declare_parameter('cruise_speed_mps', 3.5)
+        self.declare_parameter('hfov_deg', 80.0)
+        self.declare_parameter('overlap_ratio', 0.20)
+        self.declare_parameter('dedup_radius_m', 4.0)
+        self.declare_parameter('verify_hover_sec', 2.0)
+        self.declare_parameter('min_verify_samples', 2)
+        self.declare_parameter('waypoint_radius_m', 0.90)
+        self.declare_parameter('return_home_after_sweep', True)
+
+        # Ground Truth referanslari (Hata raporu icin)
+        self.declare_parameter('ref_lat', 47.397742)
+        self.declare_parameter('ref_lon', 8.545594)
+        self.declare_parameter('gt_casualties_ned', [18.0, 10.5, 42.0, 43.2])
+
+        # Konu (Topic) Parametreleri
+        self.declare_parameter('odom_topic', '/fmu/out/vehicle_odometry')
+        self.declare_parameter('offboard_mode_topic', '/fmu/in/offboard_control_mode')
+        self.declare_parameter('trajectory_setpoint_topic', '/fmu/in/trajectory_setpoint')
+        self.declare_parameter('vehicle_command_topic', '/fmu/in/vehicle_command')
+        self.declare_parameter('target_gps_topic', '/search_rescue/target_gps')
+        self.declare_parameter('target_pos_topic', '/search_rescue/target_position')
+        self.declare_parameter('confirmed_casualty_topic', '/search_rescue/confirmed_casualty')
+
+        self.drone_id = str(self.get_parameter('drone_id').value)
+        self.target_sys_id = int(self.get_parameter('target_system_id').value)
+        self.north_min = float(self.get_parameter('north_min_m').value)
+        self.north_max = float(self.get_parameter('north_max_m').value)
+        self.east_min = float(self.get_parameter('east_min_m').value)
+        self.east_max = float(self.get_parameter('east_max_m').value)
+        self.altitude_m = float(self.get_parameter('altitude_m').value)
+        self.cruise_speed = float(self.get_parameter('cruise_speed_mps').value)
+        self.hfov_rad = math.radians(float(self.get_parameter('hfov_deg').value))
+        self.overlap_ratio = float(self.get_parameter('overlap_ratio').value)
+        self.dedup_radius_m = float(self.get_parameter('dedup_radius_m').value)
+        self.verify_hover_sec = float(self.get_parameter('verify_hover_sec').value)
+        self.min_verify_samples = int(self.get_parameter('min_verify_samples').value)
+        self.wp_radius = float(self.get_parameter('waypoint_radius_m').value)
+        self.return_home_flag = bool(self.get_parameter('return_home_after_sweep').value)
+
+        self.ref_lat = float(self.get_parameter('ref_lat').value)
+        self.ref_lon = float(self.get_parameter('ref_lon').value)
+        gt_flat = list(self.get_parameter('gt_casualties_ned').value)
+        self.gt_targets = []
+        for idx in range(0, len(gt_flat) - 1, 2):
+            gn, ge = float(gt_flat[idx]), float(gt_flat[idx + 1])
+            glat, glon = self.local_ned_to_wgs84(self.ref_lat, self.ref_lon, gn, ge)
+            self.gt_targets.append({'id': (idx // 2) + 1, 'north_m': gn, 'east_m': ge, 'lat': glat, 'lon': glon})
+
+        # --- Boustrophedon Serit Genisligi ve Rota Noktalari Hesabi (Denklem 8) ---
+        self.swath_width_m = 2.0 * self.altitude_m * math.tan(self.hfov_rad / 2.0)
+        self.strip_spacing_m = self.swath_width_m * (1.0 - self.overlap_ratio)
+        self.waypoints, self.strip_east_coords = self.generate_boustrophedon_waypoints()
+        self.wp_idx = 0
+
+        # --- Drone Durum Degiskenleri ---
+        self.state = self.STATE_WAIT_ODOM
+        self.odom_received = False
+        self.home_x = 0.0
+        self.home_y = 0.0
+        self.drone_x = 0.0
+        self.drone_y = 0.0
+        self.drone_z = 0.0
+        self.drone_vx = 0.0
+        self.drone_vy = 0.0
+        self.drone_vz = 0.0
+
+        self.warmup_ticks = 0
+        self.last_arm_cmd_time = 0.0
+        self.mission_start_time = None
+        self.sweep_duration_s = 0.0
+        self.summary_printed = False
+
+        # Yorunge Izleme Hatasi (Cross-Track RMSE) biriktiricileri
+        self.ct_sq_error_sum = 0.0
+        self.ct_sample_count = 0
+
+        # --- Coklu Kazazede Hafizasi ve 2 Saniye Hover Dogrulama Degiskenleri ---
+        self.bulunan_kazazedeler = []  # [{'id', 'north_m', 'east_m', 'lat', 'lon', 'gt_id', 'error_m', 'samples'}]
+        self.hover_anchor_x = 0.0
+        self.hover_anchor_y = 0.0
+        self.verify_enter_time = 0.0
+        self.verify_collect_start = None
+        self.verify_samples = []
+        self.initial_trigger_sample = None
+        self.last_gps_msg_time = 0.0
+        self.resume_cooldown_until = 0.0
+
+        # --- ROS 2 Abonelik ve Yayincilar ---
+        qos_px4 = QoSProfile(
+            reliability=ReliabilityPolicy.BEST_EFFORT,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+            history=HistoryPolicy.KEEP_LAST,
+            depth=1
+        )
+
+        self.odom_sub = self.create_subscription(
+            VehicleOdometry, self.get_parameter('odom_topic').value, self.odom_callback, qos_px4
+        )
+        self.target_gps_sub = self.create_subscription(
+            NavSatFix, self.get_parameter('target_gps_topic').value, self.target_gps_callback, 10
+        )
+        self.target_pos_sub = self.create_subscription(
+            PointStamped, self.get_parameter('target_pos_topic').value, self.target_pos_callback, 10
+        )
+
+        self.offboard_mode_pub = self.create_publisher(
+            OffboardControlMode, self.get_parameter('offboard_mode_topic').value, qos_px4
+        )
+        self.trajectory_pub = self.create_publisher(
+            TrajectorySetpoint, self.get_parameter('trajectory_setpoint_topic').value, qos_px4
+        )
+        self.vehicle_cmd_pub = self.create_publisher(
+            VehicleCommand, self.get_parameter('vehicle_command_topic').value, qos_px4
+        )
+        self.confirmed_pub = self.create_publisher(
+            NavSatFix, self.get_parameter('confirmed_casualty_topic').value, 10
+        )
+
+        # 20 Hz Kontrol Dongusu (0.05 s)
+        self.control_timer = self.create_timer(0.05, self.control_loop)
+
+        area_m2 = (self.north_max - self.north_min) * (self.east_max - self.east_min)
+        self.get_logger().info(
+            f"[{self.drone_id}] Otonom Boustrophedon Tarayici Hazir!\n"
+            f"  -> Arama Alani   : Kuzey [{self.north_min:.0f}..{self.north_max:.0f} m] x "
+            f"Dogu [{self.east_min:.0f}..{self.east_max:.0f} m] ({area_m2:.0f} m^2)\n"
+            f"  -> Ucus Irtifasi : {self.altitude_m:.1f} m | Tarama Hizi: {self.cruise_speed:.1f} m/s\n"
+            f"  -> Kamera Iz Gen.: {self.swath_width_m:.2f} m | %20 Ortusmeli Serit Araligi: {self.strip_spacing_m:.2f} m\n"
+            f"  -> Toplam Serit  : {len(self.strip_east_coords)} serit ({len(self.waypoints)} kose noktasi)"
+        )
+
+    def generate_boustrophedon_waypoints(self):
+        """
+        Verilen [north_min..north_max] x [east_min..east_max] bolgesi icin
+        kor nokta birakmayan paralel zikzak (Boustrophedon) kose noktalarini uretir.
+        """
+        strip_easts = []
+        first_y = self.east_min + (self.strip_spacing_m / 2.0)
+        if first_y > self.east_max:
+            strip_easts = [(self.east_min + self.east_max) / 2.0]
+        else:
+            y = first_y
+            while y <= self.east_max:
+                strip_easts.append(y)
+                y += self.strip_spacing_m
+            # Sag kenarda kor nokta kalmamasi icin son seridin gorus sinirini kontrol et
+            if (strip_easts[-1] + self.swath_width_m / 2.0) < self.east_max:
+                edge_y = max(self.east_min, self.east_max - (self.strip_spacing_m / 2.0))
+                if abs(edge_y - strip_easts[-1]) > 0.5:
+                    strip_easts.append(edge_y)
+
+        waypoints = []
+        for idx, y_east in enumerate(strip_easts):
+            if idx % 2 == 0:
+                waypoints.append((self.north_min, y_east))
+                waypoints.append((self.north_max, y_east))
+            else:
+                waypoints.append((self.north_max, y_east))
+                waypoints.append((self.north_min, y_east))
+        return waypoints, strip_easts
+
+    @classmethod
+    def local_ned_to_wgs84(cls, origin_lat: float, origin_lon: float,
+                           delta_north_m: float, delta_east_m: float):
+        d_lat = (delta_north_m / cls.EARTH_RADIUS) * (180.0 / math.pi)
+        d_lon = (delta_east_m / (cls.EARTH_RADIUS * math.cos(math.radians(origin_lat)))) * (180.0 / math.pi)
+        return origin_lat + d_lat, origin_lon + d_lon
+
+    @classmethod
+    def haversine_distance_m(cls, lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+        phi1, phi2 = math.radians(lat1), math.radians(lat2)
+        d_phi = math.radians(lat2 - lat1)
+        d_lam = math.radians(lon2 - lon1)
+        a = math.sin(d_phi / 2.0) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(d_lam / 2.0) ** 2
+        return 2.0 * cls.EARTH_RADIUS * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
+
+    def find_nearest_gt(self, lat: float, lon: float):
+        best_gt = None
+        best_err = float('inf')
+        for gt in self.gt_targets:
+            err = self.haversine_distance_m(lat, lon, gt['lat'], gt['lon'])
+            if err < best_err:
+                best_err = err
+                best_gt = gt
+        return best_gt, best_err
+
+    def odom_callback(self, msg: VehicleOdometry):
+        self.drone_x = float(msg.position[0])
+        self.drone_y = float(msg.position[1])
+        self.drone_z = float(msg.position[2])
+        self.drone_vx = float(msg.velocity[0])
+        self.drone_vy = float(msg.velocity[1])
+        self.drone_vz = float(msg.velocity[2])
+
+        if not self.odom_received:
+            self.home_x = self.drone_x
+            self.home_y = self.drone_y
+            self.odom_received = True
+            self.state = self.STATE_WARMUP
+            self.get_logger().info(
+                f"PX4 Odometri alindi! Kalkis konumu: ({self.home_x:.2f}, {self.home_y:.2f}) m -> Offboard isinma basliyor..."
+            )
+
+    def is_already_recorded(self, north_m: float, east_m: float) -> bool:
+        """
+        3.0 Metre Tekillestirme Kurali:
+        Tespit edilen kazazede daha once kaydedilen kazazedelerden herhangi birine
+        3.0 metreden daha yakinsa True dondurur (mukerrer kaydi ve sonsuz durmayi onler).
+        """
+        for rec in self.bulunan_kazazedeler:
+            dist = math.hypot(north_m - rec['north_m'], east_m - rec['east_m'])
+            if dist < self.dedup_radius_m:
+                return True
+        return False
+
+    def handle_casualty_observation(self, north_m: float, east_m: float, lat: float, lon: float):
+        """SWEEP veya VERIFY_HOVER sirasinda gelen kazazede gozlemlerini isler."""
+        sample = {'north_m': north_m, 'east_m': east_m, 'lat': lat, 'lon': lon}
+
+        if self.state == self.STATE_SWEEP:
+            if time.monotonic() < self.resume_cooldown_until:
+                return
+            if self.is_already_recorded(north_m, east_m):
+                return
+
+            # YENI KAZAZEDE ADAYI! Aninda fren yap ve kazazede uzerinde sabitlenerek VERIFY_HOVER baslat
+            self.state = self.STATE_VERIFY_HOVER
+            self.verify_enter_time = time.monotonic()
+            self.verify_collect_start = None
+            self.verify_samples = []
+            self.initial_trigger_sample = sample
+
+            # Tam kazazedenin uzerine yaklasip sifir hizda (hover) olcum almak icin hedef noktasi
+            self.hover_anchor_x = 0.25 * self.drone_x + 0.75 * north_m
+            self.hover_anchor_y = 0.25 * self.drone_y + 0.75 * east_m
+
+            self.get_logger().info(
+                f"\n[KAZAZEDE ADAYI ALGILANDI] Ilk Tahmin: Kuzey={north_m:.2f}m, Dogu={east_m:.2f}m\n"
+                f"  -> Fren yapiliyor ve {self.verify_hover_sec:.1f} sn sabit hover dogrulamasi (VERIFY_HOVER) baslatiliyor..."
+            )
+
+        elif self.state == self.STATE_VERIFY_HOVER:
+            # Sadece IHA tamamen durduktan (verify_collect_start basladiktan) sonra gelen duragan kareleri topla
+            if self.initial_trigger_sample is not None and self.verify_collect_start is not None:
+                d_trig = math.hypot(
+                    north_m - self.initial_trigger_sample['north_m'],
+                    east_m - self.initial_trigger_sample['east_m']
+                )
+                if d_trig <= self.dedup_radius_m:
+                    self.verify_samples.append(sample)
+
+    def target_gps_callback(self, msg: NavSatFix):
+        """geodetic_converter_node tarafindan uretilen WGS84 + NED kazazede mesajini dinler."""
+        self.last_gps_msg_time = time.monotonic()
+        est_north = float(msg.position_covariance[2])
+        est_east = float(msg.position_covariance[3])
+        self.handle_casualty_observation(est_north, est_east, float(msg.latitude), float(msg.longitude))
+
+    def target_pos_callback(self, msg: PointStamped):
+        """Eger geodetic_converter calismiyorsa dogrudan yerel NED konumundan yedek hesaplama yapar."""
+        if (time.monotonic() - self.last_gps_msg_time) < 1.0:
+            return  # Zaten target_gps aktif olarak geliyor, cift isleme yapma
+        est_north = float(msg.point.x)
+        est_east = float(msg.point.y)
+        est_lat, est_lon = self.local_ned_to_wgs84(self.ref_lat, self.ref_lon, est_north, est_east)
+        self.handle_casualty_observation(est_north, est_east, est_lat, est_lon)
+
+    def finalize_verified_casualty(self):
+        """2 saniyelik duragan hover suresi doldugunda olcumlerin ortalamasini alir veya yanlis alarmi eler."""
+        if len(self.verify_samples) < self.min_verify_samples:
+            self.get_logger().info(
+                f"[YANLIS ALARM ELENDI] 2 sn sabit hover sirasinda yeterli kazazede karesi gorulmedi "
+                f"({len(self.verify_samples)}/{self.min_verify_samples}) -> Kaydedilmedi, taramaya devam ediliyor."
+            )
+            self.resume_cooldown_until = time.monotonic() + 2.0
+            self.state = self.STATE_SWEEP
+            return
+
+        samples = self.verify_samples
+        n_samp = len(samples)
+        avg_north = sum(s['north_m'] for s in samples) / n_samp
+        avg_east = sum(s['east_m'] for s in samples) / n_samp
+        avg_lat = sum(s['lat'] for s in samples) / n_samp
+        avg_lon = sum(s['lon'] for s in samples) / n_samp
+
+        # Son bir kez 3m tekillestirme kontrolu
+        if not self.is_already_recorded(avg_north, avg_east):
+            nearest_gt, err_m = self.find_nearest_gt(avg_lat, avg_lon)
+            gt_id = nearest_gt['id'] if nearest_gt is not None else 0
+            kazazede_no = len(self.bulunan_kazazedeler) + 1
+
+            record = {
+                'id': kazazede_no,
+                'north_m': avg_north,
+                'east_m': avg_east,
+                'lat': avg_lat,
+                'lon': avg_lon,
+                'gt_id': gt_id,
+                'error_m': err_m,
+                'samples': n_samp,
+            }
+            self.bulunan_kazazedeler.append(record)
+
+            # YKI Operator Arayuzu icin dogrulanmis tekil kazazede paketi yayinla (~128 Bayt)
+            conf_msg = NavSatFix()
+            conf_msg.header.stamp = self.get_clock().now().to_msg()
+            conf_msg.header.frame_id = f"{self.drone_id}/kazazede_{kazazede_no}"
+            conf_msg.status.status = NavSatStatus.STATUS_FIX
+            conf_msg.status.service = NavSatStatus.SERVICE_GPS
+            conf_msg.latitude = float(avg_lat)
+            conf_msg.longitude = float(avg_lon)
+            conf_msg.altitude = float(self.altitude_m)
+            conf_msg.position_covariance[0] = float(err_m)
+            conf_msg.position_covariance[1] = float(kazazede_no)
+            conf_msg.position_covariance[2] = float(avg_north)
+            conf_msg.position_covariance[3] = float(avg_east)
+            conf_msg.position_covariance_type = NavSatFix.COVARIANCE_TYPE_APPROXIMATED
+            self.confirmed_pub.publish(conf_msg)
+
+            self.get_logger().info(
+                f"\n====================================================================\n"
+                f"  [DOGRULANDI] KAZAZEDE #{kazazede_no} KAYIT ALTINA ALINDI ({n_samp} kare ortalamasi)\n"
+                f"  -> Yerel NED Konumu : Kuzey = {avg_north:.2f} m | Dogu = {avg_east:.2f} m\n"
+                f"  -> Kuresel WGS84 GPS: Enlem = {avg_lat:.7f} | Boylam = {avg_lon:.7f}\n"
+                f"  -> Gercek Hedef (GT): Kazazede #{gt_id} | Yatay Konum Hatasi = {err_m:.2f} m\n"
+                f"====================================================================\n"
+                f"  -> Zikzak taramaya kaldigi yerden (Hedef Nokta {self.wp_idx + 1}/{len(self.waypoints)}) devam ediliyor..."
+            )
+
+        self.resume_cooldown_until = time.monotonic() + 2.0
+        self.state = self.STATE_SWEEP
+
+    def publish_offboard_heartbeat(self):
+        msg = OffboardControlMode()
+        msg.position = False
+        msg.velocity = True
+        msg.acceleration = False
+        msg.attitude = False
+        msg.body_rate = False
+        msg.timestamp = int(self.get_clock().now().nanoseconds / 1000)
+        self.offboard_mode_pub.publish(msg)
+
+    def publish_velocity_setpoint(self, vx: float, vy: float, vz: float, yaw: float = 0.0):
+        msg = TrajectorySetpoint()
+        msg.position = [float('nan'), float('nan'), float('nan')]
+        msg.acceleration = [float('nan'), float('nan'), float('nan')]
+        msg.velocity = [float(vx), float(vy), float(vz)]
+        msg.yaw = float(yaw)
+        msg.timestamp = int(self.get_clock().now().nanoseconds / 1000)
+        self.trajectory_pub.publish(msg)
+
+    def publish_vehicle_command(self, command: int, param1: float = 0.0, param2: float = 0.0):
+        msg = VehicleCommand()
+        msg.command = int(command)
+        msg.param1 = float(param1)
+        msg.param2 = float(param2)
+        msg.target_system = self.target_sys_id
+        msg.target_component = 1
+        msg.source_system = 1
+        msg.source_component = 1
+        msg.from_external = True
+        msg.timestamp = int(self.get_clock().now().nanoseconds / 1000)
+        self.vehicle_cmd_pub.publish(msg)
+
+    @staticmethod
+    def clamp(val: float, low: float, high: float) -> float:
+        return max(low, min(high, val))
+
+    def compute_hold_velocity(self, target_x: float, target_y: float, target_alt_m: float, max_xy: float = 2.0):
+        """Verilen (target_x, target_y, -target_alt_m) noktasinda sabit durmak icin P-hiz komutu uretir."""
+        vx = self.clamp(1.25 * (target_x - self.drone_x), -max_xy, max_xy)
+        vy = self.clamp(1.25 * (target_y - self.drone_y), -max_xy, max_xy)
+        target_z = -abs(target_alt_m)
+        vz = self.clamp(1.20 * (target_z - self.drone_z), -1.5, 1.0)
+        return vx, vy, vz
+
+    def compute_line_follow_velocity(self, prev_wp, target_wp):
+        """
+        (prev_wp -> target_wp) dogru parcasini sabit hizla ve ruzgara karsi
+        capraz iz hatasi (cross-track error) duzeltmesiyle takip eder.
+        """
+        px, py = prev_wp
+        tx, ty = target_wp
+
+        dx_to_target = tx - self.drone_x
+        dy_to_target = ty - self.drone_y
+        dist_to_target = math.hypot(dx_to_target, dy_to_target)
+
+        seg_dx = tx - px
+        seg_dy = ty - py
+        seg_len = math.hypot(seg_dx, seg_dy)
+
+        # Koseye son 2 metrede yumusak yavaslama (savrulmayi onler)
+        desired_speed = min(self.cruise_speed, max(1.0, 1.35 * dist_to_target))
+
+        if seg_len < 0.2:
+            if dist_to_target > 1e-3:
+                vx = desired_speed * (dx_to_target / dist_to_target)
+                vy = desired_speed * (dy_to_target / dist_to_target)
+            else:
+                vx, vy = 0.0, 0.0
+        else:
+            ux = seg_dx / seg_len
+            uy = seg_dy / seg_len
+            # Birim dik vektor
+            nx = -uy
+            ny = ux
+
+            # Drone'un dogru parcasina dik capraz sapmasi (isaretli mesafe)
+            rx = self.drone_x - px
+            ry = self.drone_y - py
+            cross_track_err = rx * nx + ry * ny
+
+            # Yorunge izleme RMSE istatistigi (Denklem 1 benzeri yorunge kararliligi)
+            self.ct_sq_error_sum += cross_track_err ** 2
+            self.ct_sample_count += 1
+
+            # Dogru uzerindeki izdüsümden hedefe kalan mesafe
+            along_progress = rx * ux + ry * uy
+            rem_along = seg_len - along_progress
+
+            if rem_along < 0.0:
+                # Koseyi hafif gectiyse dogrudan hedef noktaya yonel
+                vx = desired_speed * (dx_to_target / max(dist_to_target, 1e-3))
+                vy = desired_speed * (dy_to_target / max(dist_to_target, 1e-3))
+            else:
+                v_corr = self.clamp(-1.6 * cross_track_err, -1.5, 1.5)
+                v_fwd = math.sqrt(max(0.25, desired_speed ** 2 - v_corr ** 2))
+                vx = v_fwd * ux + v_corr * nx
+                vy = v_fwd * uy + v_corr * ny
+
+        target_z = -abs(self.altitude_m)
+        vz = self.clamp(1.20 * (target_z - self.drone_z), -1.2, 1.2)
+        return vx, vy, vz, dist_to_target
+
+    def print_mission_summary(self):
+        if self.summary_printed:
+            return
+        self.summary_printed = True
+
+        ct_rmse = math.sqrt(self.ct_sq_error_sum / max(1, self.ct_sample_count))
+        area_m2 = (self.north_max - self.north_min) * (self.east_max - self.east_min)
+
+        lines = [
+            "",
+            "==========================================================================",
+            f"   ASAMA 1 - OTONOM BOUSTROPHEDON ALAN TARAMA GOREV OZETI ({self.drone_id})",
+            "==========================================================================",
+            f"  Taranan Toplam Alan          : {self.north_max - self.north_min:.0f} x {self.east_max - self.east_min:.0f} m ({area_m2:.0f} m^2)",
+            f"  Toplam Tarama Seridi Sayisi  : {len(self.strip_east_coords)} serit (Aralik: {self.strip_spacing_m:.2f} m)",
+            f"  Gorev Tamamlama Suresi (T1)  : {self.sweep_duration_s:.2f} saniye ({self.sweep_duration_s / 60.0:.2f} dk)",
+            f"  Yorunge Capraz Iz Hatasi RMSE: {ct_rmse:.3f} m",
+            f"  Tespit Edilen Kazazede Sayisi: {len(self.bulunan_kazazedeler)}",
+            "--------------------------------------------------------------------------",
+        ]
+        if len(self.bulunan_kazazedeler) == 0:
+            lines.append("  [!] Hic kazazede kaydedilmedi.")
+        else:
+            mean_err = sum(r['error_m'] for r in self.bulunan_kazazedeler) / len(self.bulunan_kazazedeler)
+            for r in self.bulunan_kazazedeler:
+                lines.append(
+                    f"  Kazazede #{r['id']} (GT #{r['gt_id']}) -> "
+                    f"NED: ({r['north_m']:.2f}m, {r['east_m']:.2f}m) | "
+                    f"WGS84: ({r['lat']:.7f}, {r['lon']:.7f}) | "
+                    f"Yatay Hata: {r['error_m']:.2f} m"
+                )
+            lines.append("--------------------------------------------------------------------------")
+            lines.append(f"  Ortalama Yatay Konum Hatasi  : {mean_err:.2f} m (Hedef: < 1.00 m)")
+        lines.append("==========================================================================")
+        self.get_logger().info("\n".join(lines))
+
+    def control_loop(self):
+        """20 Hz ana durum makinesi (State Machine) dongusu."""
+        if not self.odom_received:
+            return
+
+        # PX4 Offboard modunun kesilmemesi icin 20 Hz'de surekli heartbeat yayinla
+        if self.state != self.STATE_COMPLETE:
+            self.publish_offboard_heartbeat()
+
+        current_alt = -self.drone_z
+        now = time.monotonic()
+
+        # 1. WARMUP: Offboard mod oncesi 1.5 saniye (30 adim) sifir hiz akisi gonder
+        if self.state == self.STATE_WARMUP:
+            self.publish_velocity_setpoint(0.0, 0.0, 0.0, yaw=0.0)
+            self.warmup_ticks += 1
+            if self.warmup_ticks >= 30:
+                self.state = self.STATE_TAKEOFF
+                self.last_arm_cmd_time = 0.0
+                self.get_logger().info(f"Offboard + Arm gonderiliyor -> Hedef Irtifa: {self.altitude_m:.1f} m...")
+
+        # 2. TAKEOFF: Offboard + Arm komutu ver ve hedef irtifaya (5.0 m) yuksel
+        elif self.state == self.STATE_TAKEOFF:
+            if current_alt < 0.40 and (now - self.last_arm_cmd_time) >= 1.5:
+                self.publish_vehicle_command(VehicleCommand.VEHICLE_CMD_DO_SET_MODE, 1.0, 6.0)
+                self.publish_vehicle_command(VehicleCommand.VEHICLE_CMD_COMPONENT_ARM_DISARM, 1.0, 0.0)
+                self.last_arm_cmd_time = now
+
+            vx, vy, _ = self.compute_hold_velocity(self.home_x, self.home_y, self.altitude_m, max_xy=1.2)
+            vz = self.clamp(1.15 * (-self.altitude_m - self.drone_z), -1.8, 0.6)
+            self.publish_velocity_setpoint(vx, vy, vz, yaw=0.0)
+
+            if abs(current_alt - self.altitude_m) <= 0.30 and abs(self.drone_vz) < 0.50:
+                self.mission_start_time = now
+                self.state = self.STATE_SWEEP
+                self.get_logger().info(
+                    f"[TARAMA BASLADI] Irtifa sabitlendi ({current_alt:.2f} m). "
+                    f"Hedef 1/{len(self.waypoints)} noktasina ilerliyor..."
+                )
+
+        # 3. SWEEP: Paralel Boustrophedon seritlerini sirayla takip et
+        elif self.state == self.STATE_SWEEP:
+            if self.wp_idx >= len(self.waypoints):
+                self.sweep_duration_s = now - (self.mission_start_time or now)
+                self.print_mission_summary()
+                if self.return_home_flag:
+                    self.state = self.STATE_RETURN_HOME
+                    self.get_logger().info("Tarama tamamlandi -> Kalkis noktasina (Home) donuluyor...")
+                else:
+                    self.state = self.STATE_COMPLETE
+                return
+
+            target_wp = self.waypoints[self.wp_idx]
+            prev_wp = (self.home_x, self.home_y) if self.wp_idx == 0 else self.waypoints[self.wp_idx - 1]
+            vx, vy, vz, dist = self.compute_line_follow_velocity(prev_wp, target_wp)
+            self.publish_velocity_setpoint(vx, vy, vz, yaw=0.0)
+
+            if dist <= self.wp_radius:
+                strip_no = (self.wp_idx // 2) + 1
+                self.get_logger().info(
+                    f"[ROTA] Kose Noktasi {self.wp_idx + 1}/{len(self.waypoints)} tamamlandi "
+                    f"(Serit {strip_no}/{len(self.strip_east_coords)}, Konum: {self.drone_x:.1f}, {self.drone_y:.1f} m)"
+                )
+                self.wp_idx += 1
+
+        # 4. VERIFY_HOVER: Yeni kazazede uzerinde 2 saniye sabit bekle ve konum ortalamasi al
+        elif self.state == self.STATE_VERIFY_HOVER:
+            vx, vy, vz = self.compute_hold_velocity(
+                self.hover_anchor_x, self.hover_anchor_y, self.altitude_m, max_xy=2.0
+            )
+            self.publish_velocity_setpoint(vx, vy, vz, yaw=0.0)
+
+            horiz_speed = math.hypot(self.drone_vx, self.drone_vy)
+            dist_anchor = math.hypot(self.hover_anchor_x - self.drone_x, self.hover_anchor_y - self.drone_y)
+            elapsed_since_enter = now - self.verify_enter_time
+
+            # IHA duraganlasana kadar (hiz < 0.22 m/s ve hedef ustune gelene kadar, maks 2.2 sn) bekle, sonra 2 sn veri topla
+            if self.verify_collect_start is None:
+                if (elapsed_since_enter >= 0.70 and horiz_speed < 0.22 and dist_anchor < 0.55) or elapsed_since_enter >= 2.2:
+                    self.verify_collect_start = now
+            else:
+                if (now - self.verify_collect_start) >= self.verify_hover_sec:
+                    self.finalize_verified_casualty()
+
+        # 5. RETURN_HOME: Baslangic (0, 0) noktasina don ve inis yap
+        elif self.state == self.STATE_RETURN_HOME:
+            vx, vy, vz, dist = self.compute_line_follow_velocity(
+                self.waypoints[-1], (self.home_x, self.home_y)
+            )
+            self.publish_velocity_setpoint(vx, vy, vz, yaw=0.0)
+            if dist <= 0.80:
+                self.get_logger().info("Kalkis noktasina ulasildi -> Otomatik inis (AUTO LAND) baslatiliyor.")
+                self.publish_vehicle_command(VehicleCommand.VEHICLE_CMD_NAV_LAND)
+                self.state = self.STATE_COMPLETE
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = AutonomousSweeperNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()
