@@ -10,11 +10,11 @@
 
 Afet sonrası arama-kurtarma operasyonlarında tek bir İHA ile geniş alanların taranması batarya ve görüş açısı nedeniyle uzun zaman almakta; birden fazla İHA'dan yer kontrol istasyonuna sürekli ham video aktarılması ise kablosuz ağı tıkamaktadır. Ayrıca literatürdeki pek çok çalışmada kazazede görüldüğünde doğrudan İHA'nın kendi GPS konumu kaydedildiği için metrelerce konum hatası oluşmaktadır.
 
-Bu projede **ROS 2 Jazzy**, **Gazebo Harmonic (250 Hz ODE)** ve **PX4 Autopilot (SITL)** üzerinde çalışan bütünleşik bir otonom arama-kurtarma sistemi geliştirilmektedir:
-1. **Otonom Boustrophedon (Zikzak) Alan Tarama:** $60 \times 60\text{ m}$ ($3.600\text{ m}^2$) arama sahası, kamera görüş açısına ($\text{HFOV} = 80^\circ$) ve $\%20$ güvenlik örtüşmesine göre paralel şeritlere ayrılarak `20 Hz` `PX4 Offboard` hız komutları ve rüzgâr sapması düzeltmesiyle taranır.
-2. **Uçta Yapay Zekâ (YOLOv8n) + Görevli/Kazazede Ayrımı (HSV):** Yere tam dik ($90^\circ$) bakan kameradan alınan görüntüler sıfır kopyalama (`zero-copy`) yaklaşımıyla araç üzerinde işlenir. OpenCV `HSV` kıyafet analizi ile **mavi üniformalı arama-kurtarma personeli** otomatik olarak atlanır; yalnızca **gerçek kazazedeler** için konum hesaplanır.
-3. **İğne Deliği Kamera Geometrisi + 3B Eğim Düzeltmesi ve WGS84 Küresel Konumlandırma:** Kazazedenin piksel koordinatı, İHA'nın anlık irtifası ve `Roll/Pitch/Yaw` yönelim açılarıyla zemine izdüşürülerek küresel **WGS84 (Enlem/Boylam)** GPS koordinatına dönüştürülür (`< 1.0 m` yatay hata).
-4. **2 Saniye Durağan Hover Doğrulaması ve Tekilleştirme Hafızası:** Yeni kazazede algılandığında İHA anında fren yapıp hedefin üzerinde sabitlenir (`VERIFY_HOVER`), 2 saniye boyunca sıfır hızda konum ortalaması alarak hatayı minimize eder ve konumu hafızaya kaydederek aynı kazazedeyi tekrar kaydetmeden taramaya kaldığı yerden devam eder.
+Bu projede **ROS 2 Jazzy**, **Gazebo Harmonic (250 Hz ODE)** ve **PX4 Autopilot (SITL)** üzerinde çalışan, gerçekçi afet ve doğa koşullarına sahip bütünleşik bir otonom arama-kurtarma sistemi geliştirilmektedir:
+1. **Ultra-Gerçekçi Afet + Kırsal Simülasyon Dünyası ve Otonom Boustrophedon Tarama:** $220 \times 220\text{ m}$ 3B engebeli PBR arazi üzerindeki $80 \times 80\text{ m}$ ($6.400\text{ m}^2$) arama sahası (kentsel deprem enkazı mahallesi, kıvrımlı dere yatağı, ahşap/taş köprü, orman ve kayalıklar), fiziksel rüzgâr/türbülans (`3,5 – 5,0 m/s`) ve $7,5\text{ m}$ güvenli tarama irtifasında `%36` 3B şerit örtüşmesiyle (**10 paralel şerit**) otonom olarak taranır.
+2. **Uçta Yapay Zekâ (`YOLOv8m-Pose` İskelet Modeli) + Görevli/Kazazede Ayrımı (`HSV`) + 2 Katmanlı Gölge Engelleyici:** Yere tam dik ($90^\circ$) bakan CMOS gürültülü kameradan alınan görüntüler GPU üzerinde işlenir. Anatomik eklem kontrolü ve çevre-zemin renk/parlaklık kıyasıyla İHA/bina gölgeleri elenir; OpenCV `HSV` kıyafet analizi ile **sabit ve yürüyen mavi üniformalı arama-kurtarma görevlileri** otomatik olarak atlanır.
+3. **Ayak Temas Noktası Seçimli 3B Eğim Düzeltmeli Kamera Geometrisi ve WGS84 Konumlandırma:** Yerde yatan kazazedelerde gövde merkezi, **ayakta yürüyen hareketli kazazedelerde** ise doğrudan `Z = 0` zemine basan **ayak bileği noktası** seçilerek İHA'nın `Roll/Pitch/Yaw` açılarıyla düzeltilir ve küresel **WGS84 (Enlem/Boylam)** GPS koordinatına dönüştürülür (`0,34 m` ortalama yatay hata `< 1,0 m`).
+4. **Dinamik Mesafe Korumalı 2 Saniye Hover Doğrulaması ve Tekilleştirme Hafızası:** Yeni kazazede algılandığında İHA optimal eğik görüş mesafesinde (`2,15 m`) fren yapar (`VERIFY_HOVER`); yürüyen kazazede İHA'nın dik altındaki kör noktaya yaklaşırsa dinamik olarak geri kayarak görüş açısını korur, 2 saniye boyunca konum ortalaması alır ve tekilleştirme hafızasına kaydederek taramaya kaldığı yerden devam eder.
 
 ![Sistem Mimarisi](sekil1_sistem_mimarisi.png)
 
@@ -31,17 +31,25 @@ swarm_ws/
 ├── KODLAMA_PLANLAMASI_ASAMA_1_2_3.md  # Aşama 1, 2 ve 3 geliştirme yol haritası
 └── src/
     ├── worlds/
-    │   └── search_rescue.sdf          # 60x60 m afet sahası, 2 kazazede ve 1 mavi görevli dünyası
+    │   ├── search_rescue.sdf          # 80x80 m saha (220x220 m arazi), 5 kazazede (3 sabit + 2 yürüyen), 3 görevli
+    │   └── generate_world_assets.py   # 3B PBR arazi, dere, köprü, enkaz ve animasyonlu insan üretim betiği
     ├── models/
-    │   ├── x500/model.sdf             # Alt gövdesinde 90° dikey kamera entegreli x500 İHA modeli
-    │   └── rescue_worker_blue/        # Mavi üniformalı arama-kurtarma görevlisi Gazebo modeli
+    │   ├── x500/model.sdf             # 90° dikey kamera (CMOS gürültülü) + fiziksel rüzgâr aktif x500 İHA modeli
+    │   ├── disaster_terrain/          # 220x220 m 3B engebeli PBR arazi, şehir cadde ağı ve kıvrımlı dere yatağı
+    │   ├── animated_humans/           # Fotogerçekçi yürüyen kazazedeler ve mavi üniformalı görevli modelleri
+    │   ├── wooden_bridge/             # Dere üzerinde 3B ahşap ve taş kırsal köprü modeli
+    │   ├── command_tent/              # AFAD / Kurtarma komuta üssü çadırı
+    │   ├── collapsed_police_station_pbr/ # PBR uyumlu yıkılmış kamu binası / karakol enkazı
+    │   ├── rescue_ambulance/ & rescue_fire_truck/ # Kurtarma ambulansı ve itfaiye araçları
+    │   ├── rubble_cluster/, rural_cabin_ruin/, rural_stone_ruin/, bush_cluster/
+    │   └── rescue_worker_blue/        # Sabit mavi üniformalı arama-kurtarma görevlisi modeli
     └── yolo_detector/                 # Ana ROS 2 Python paketi
         ├── launch/
-        │   └── asama1_otonom_tarama.launch.py   # Tüm düğümleri tek komutla başlatan launch dosyası
+        │   └── asama1_otonom_tarama.launch.py   # Tüm düğümleri ve Gazebo takip kamerasını başlatan launch dosyası
         └── yolo_detector/
-            ├── detector_node.py                 # YOLOv8n + HSV görevli filtresi + Pinhole izdüşüm
-            ├── geodetic_converter_node.py       # Pusula rotasyonu + WGS84 GPS + Haversine hata hesabı
-            ├── autonomous_sweeper_node.py       # Otonom Boustrophedon tarama + 2sn Hover + Hafıza FSM
+            ├── detector_node.py                 # YOLOv8m-Pose + gölge engelleyici + HSV görevli filtresi + Pinhole
+            ├── geodetic_converter_node.py       # Pusula rotasyonu + WGS84 GPS + Gazebo eşzamanlı Haversine hesabı
+            ├── autonomous_sweeper_node.py       # 80x80m Boustrophedon + dinamik mesafeli 2sn Hover + Hafıza FSM
             └── teleop_drone.py                  # Manuel testler için klavye hız kontrol düğümü
 ```
 
@@ -171,24 +179,25 @@ MicroXRCEAgent udp4 -p 8888
 ---
 
 ### 🌍 Terminal 2: Gazebo Harmonic Afet Sahasını ve PX4 Otopilotunu Başlatın
-`search_rescue` dünyasını ($60 \times 60\text{ m}$ saha, farklı pozisyonlarda 4 kazazede ve 3 mavi görevli) ve dikey kameralı `x500` İHA'yı başlatır *(İlk derleme bilgisayar hızına göre 1–3 dakika sürebilir)*:
+`search_rescue` dünyasını ($80 \times 80\text{ m}$ görev sahası, **3 sabit + 2 yürüyen kazazede**, **1 sabit + 2 yürüyen mavi görevli**, yıkık binalar, araçlar, dere, köprü ve fiziksel rüzgâr) ve dikey kameralı `x500` İHA'yı başlatır:
 ```bash
 cd ~/PX4-Autopilot
 PX4_GZ_WORLD=search_rescue make px4_sitl gz_x500
 ```
 
-> ⚠️ **ÇOK ÖNEMLİ ADIM (Kumandasız Otonom Uçuş İzni):**
-> Gazebo penceresi açılıp bu terminalde `INFO [tone_alarm] notify positive` satırını gördükten sonra, fiziksel kumanda (RC) olmadan otonom `Offboard` uçuşa izin vermek için **aynı terminal ekranına (`pxh>`)** şu 3 komutu kopyalayıp yapıştırın ve `Enter` tuşuna basın:
+> ⚠️ **ÇOK ÖNEMLİ ADIM (Kumandasız Otonom Uçuş İzni — Yalnızca İlk Kurulumda 1 Kez):**
+> Gazebo penceresi açılıp bu terminalde `INFO [tone_alarm] notify positive` satırını gördükten sonra, fiziksel kumanda (RC) olmadan otonom `Offboard` uçuşa izin vermek için **aynı terminal ekranına (`pxh>`)** şu komutları **bir kez** yapıştırıp `Enter` tuşuna basın (`param save` sayesinde sonraki uçuşlarda tekrar yazmanıza gerek kalmaz):
 > ```text
 > param set COM_RCL_EXCEPT 4
 > param set NAV_RCL_ACT 0
 > param set NAV_DLL_ACT 0
+> param save
 > ```
 
 ---
 
 ### 🧠🚁 Terminal 3: Otonom Arama-Kurtarma Sistemini Başlatın (`ros2 launch`)
-Kamera görüntü köprüsünü (`image_bridge`), `YOLOv8n + HSV` algılama düğümünü, `WGS84` geodezik dönüştürücüyü ve otonom `Boustrophedon` tarama düğümünü **tek komutla** başlatır:
+Kamera görüntü köprüsünü (`image_bridge`), `YOLOv8m-Pose + HSV` algılama düğümünü, `WGS84` geodezik dönüştürücüyü ve otonom `Boustrophedon` tarama düğümünü **tek komutla** başlatır:
 ```bash
 cd ~/swarm_ws
 source /opt/ros/jazzy/setup.bash
@@ -196,7 +205,7 @@ source install/setup.bash
 ros2 launch yolo_detector asama1_otonom_tarama.launch.py
 ```
 
-*(İsteğe bağlı hız/irtifa parametresi değiştirmek isterseniz: `ros2 launch yolo_detector asama1_otonom_tarama.launch.py cruise_speed_mps:=3.5 altitude_m:=5.0`)*
+*(İsteğe bağlı hız/irtifa parametresi değiştirmek isterseniz: `ros2 launch yolo_detector asama1_otonom_tarama.launch.py cruise_speed_mps:=3.5 altitude_m:=7.5`)*
 
 ---
 
@@ -212,14 +221,14 @@ ros2 run rqt_image_view rqt_image_view /yolo/image_annotated
 
 ## 📊 6. Çalıştırdığınızda Ekranda Neler Göreceksiniz? (Beklenen Akış)
 
-1. **Isınma ve Kalkış (`WARMUP` $\rightarrow$ `TAKEOFF`):** İHA 1,5 saniye boyunca `20 Hz` hız akışı göndererek otopilotu `Offboard` moda alır, motorları `Arm` eder ve kalkış noktasından $5,0\text{ m}$ irtifaya yükselir (Gazebo ekranı otomatik olarak İHA'yı takip etmeye başlar).
-2. **Zikzak Tarama (`SWEEP`):** $60 \times 60\text{ m}$ alanı `6,71 m` aralıklı **9 paralel şerit (18 köşe noktası)** boyunca $3,5\text{ m/s}$ hızla taramaya başlar.
-3. **Mavi Görevlilerin Atlanması (Şerit 1, 4 ve 7):**
-   * Ayakta, öne eğilmiş ve yerde uzanmış pozisyonlardaki **3 mavi üniformalı kurtarma görevlisi**, `HSV` filtresiyle tanınıp **`[GÖZCÜ] Mavi üniformalı Kurtarma Görevlisi görüldü -> Yaralı değil, atlandı`** bilgisiyle **hiç duraksamadan** geçilir.
-4. **4 Yaralı Kazazedenin Doğrulanması (Şerit 2, 3, 6 ve 8):**
-   * Sırtüstü düz, ayakta/yaslanmış ve çapraz yatan **4 kazazede** görüldüğünde İHA anında fren yapar (`VERIFY_HOVER`), hız sıfırlandığında 2 saniye boyunca ~50–60 fotoğrafın ortalamasını alır ve **`[DOĞRULANDI] KAZAZEDE KAYDEDİLDİ`** çıktısıyla WGS84 koordinatını ve yatay hatasını (`~0,11 m` ortalama hata) ekrana basar; ardından kaldığı şeritten uçuşuna devam eder.
+1. **Isınma ve Kalkış (`WARMUP` $\rightarrow$ `TAKEOFF`):** İHA 1,5 saniye boyunca `20 Hz` hız akışı göndererek otopilotu `Offboard` moda alır, motorları `Arm` eder ve engellerin üzerindeki güvenli $7,5\text{ m}$ tarama irtifasına yükselir (Gazebo ekranı otomatik olarak İHA'yı takip etmeye başlar).
+2. **Zikzak Tarama (`SWEEP`):** $80 \times 80\text{ m}$ alanı `8,06 m` aralıklı (`%36` 3B örtüşmeli) **10 paralel şerit** boyunca fiziksel rüzgâr ve türbülansa karşı $3,5\text{ m/s}$ hızla taramaya başlar.
+3. **Sabit ve Yürüyen Mavi Görevlilerin Atlanması:**
+   * Enkaz koridorunda ve dere kıyısında **yürüyerek arama yapan 2 mavi görevli** ile kavşakta **eğilmiş 1 sabit mavi görevli**, `HSV` filtresiyle tanınıp **`[GÖZCÜ] Mavi üniformalı Kurtarma Görevlisi görüldü -> Yaralı değil, atlandı`** bilgisiyle **hiç duraksamadan** geçilir.
+4. **5 Kazazedenin (3 Sabit + 2 Yürüyen Hareketli) Doğrulanması:**
+   * Yıkık binalar, taş duvar, ahşap köprü ve orman açıklıklarındaki **3 sabit yaralı** ile **2 yürüyen kazazede** görüldüğünde İHA dinamik görüş mesafesinde (`2,15 m`) fren yapar (`VERIFY_HOVER`), 2 saniye boyunca konum ortalaması alır ve **`[DOĞRULANDI] KAZAZEDE KAYDEDİLDİ`** çıktısıyla WGS84 koordinatını ve yatay hatasını (`0,34 m` ortalama hata) ekrana basar; ardından kaldığı şeritten uçuşuna devam eder.
 5. **Görev Sonu Karnesi ve Eve Dönüş (`RETURN_HOME` $\rightarrow$ `AUTO LAND`):**
-   * 9. şerit bittiğinde terminalde toplam görev süresi (**$T_1$**), şerit takip sapması (`RMSE`), bulunan tüm kazazedelerin `WGS84` koordinatları ve ortalama konumlandırma hatası tablosu yazdırılır; İHA `(0, 0)` noktasına dönüp otomatik iniş yapar.
+   * 10. şerit bittiğinde terminalde gerçek simülasyon görev süresi (**$T_1$**), şerit takip sapması (`RMSE`), bulunan 5 kazazedenin `[Sabit]` / `[Hareketli]` etiketli `WGS84` koordinatları ve ortalama konumlandırma hatası tablosu yazdırılır; İHA `(0, 0)` komuta üssüne dönüp otomatik iniş yapar.
 
 ---
 

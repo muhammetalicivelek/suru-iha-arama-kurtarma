@@ -1,0 +1,236 @@
+<?xml version="1.0" ?>
+<sdf version="1.9">
+  <model name="wooden_bridge">
+    <static>true</static>
+    <link name="link">
+      <collision name="abutment_west_c"><pose>-3.4 0 0.18 0 0 0</pose><geometry><box><size>1.4 3.8 0.56</size></box></geometry></collision>
+      <visual name="abutment_west_v">
+        <pose>-3.4 0 0.18 0 0 0</pose>
+        <geometry><box><size>1.4 3.8 0.56</size></box></geometry>
+        <material>
+          <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://wooden_bridge/materials/textures/stone_albedo.png</albedo_map>
+            <roughness>0.88</roughness><metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+      <collision name="abutment_east_c"><pose>3.4 0 0.18 0 0 0</pose><geometry><box><size>1.4 3.8 0.56</size></box></geometry></collision>
+      <visual name="abutment_east_v">
+        <pose>3.4 0 0.18 0 0 0</pose>
+        <geometry><box><size>1.4 3.8 0.56</size></box></geometry>
+        <material>
+          <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://wooden_bridge/materials/textures/stone_albedo.png</albedo_map>
+            <roughness>0.88</roughness><metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+      <collision name="ramp_west_c"><pose>-3.3 0 0.32 0 -0.14 0</pose><geometry><box><size>1.8 3.4 0.14</size></box></geometry></collision>
+      <visual name="ramp_west_v">
+        <pose>-3.3 0 0.32 0 -0.14 0</pose>
+        <geometry><box><size>1.8 3.4 0.14</size></box></geometry>
+        <material>
+          <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://wooden_bridge/materials/textures/wood_albedo.png</albedo_map>
+            <roughness>0.88</roughness><metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+      <collision name="ramp_east_c"><pose>3.3 0 0.32 0 0.14 0</pose><geometry><box><size>1.8 3.4 0.14</size></box></geometry></collision>
+      <visual name="ramp_east_v">
+        <pose>3.3 0 0.32 0 0.14 0</pose>
+        <geometry><box><size>1.8 3.4 0.14</size></box></geometry>
+        <material>
+          <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://wooden_bridge/materials/textures/wood_albedo.png</albedo_map>
+            <roughness>0.88</roughness><metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+      <collision name="deck_main_c"><pose>0 0 0.44 0 0 0</pose><geometry><box><size>5.2 3.4 0.16</size></box></geometry></collision>
+      <visual name="deck_main_v">
+        <pose>0 0 0.44 0 0 0</pose>
+        <geometry><box><size>5.2 3.4 0.16</size></box></geometry>
+        <material>
+          <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://wooden_bridge/materials/textures/wood_albedo.png</albedo_map>
+            <roughness>0.88</roughness><metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+      <collision name="rail_north_top_c"><pose>0 1.62 1.15 0 0 0</pose><geometry><box><size>6.2 0.12 0.10</size></box></geometry></collision>
+      <visual name="rail_north_top_v">
+        <pose>0 1.62 1.15 0 0 0</pose>
+        <geometry><box><size>6.2 0.12 0.10</size></box></geometry>
+        <material>
+          <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://wooden_bridge/materials/textures/wood_albedo.png</albedo_map>
+            <roughness>0.88</roughness><metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+      <collision name="rail_north_mid_c"><pose>0 1.62 0.82 0 0 0</pose><geometry><box><size>6.2 0.10 0.08</size></box></geometry></collision>
+      <visual name="rail_north_mid_v">
+        <pose>0 1.62 0.82 0 0 0</pose>
+        <geometry><box><size>6.2 0.10 0.08</size></box></geometry>
+        <material>
+          <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://wooden_bridge/materials/textures/wood_albedo.png</albedo_map>
+            <roughness>0.88</roughness><metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+      <collision name="rail_south_top_c"><pose>0 -1.62 1.15 0 0 0</pose><geometry><box><size>6.2 0.12 0.10</size></box></geometry></collision>
+      <visual name="rail_south_top_v">
+        <pose>0 -1.62 1.15 0 0 0</pose>
+        <geometry><box><size>6.2 0.12 0.10</size></box></geometry>
+        <material>
+          <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://wooden_bridge/materials/textures/wood_albedo.png</albedo_map>
+            <roughness>0.88</roughness><metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+      <collision name="rail_south_mid_c"><pose>0 -1.62 0.82 0 0 0</pose><geometry><box><size>6.2 0.10 0.08</size></box></geometry></collision>
+      <visual name="rail_south_mid_v">
+        <pose>0 -1.62 0.82 0 0 0</pose>
+        <geometry><box><size>6.2 0.10 0.08</size></box></geometry>
+        <material>
+          <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://wooden_bridge/materials/textures/wood_albedo.png</albedo_map>
+            <roughness>0.88</roughness><metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+      <collision name="post_n_0_c"><pose>-2.8 1.62 0.80 0 0 0</pose><geometry><box><size>0.14 0.14 0.82</size></box></geometry></collision>
+      <visual name="post_n_0_v">
+        <pose>-2.8 1.62 0.80 0 0 0</pose>
+        <geometry><box><size>0.14 0.14 0.82</size></box></geometry>
+        <material>
+          <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://wooden_bridge/materials/textures/wood_albedo.png</albedo_map>
+            <roughness>0.88</roughness><metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+      <collision name="post_s_0_c"><pose>-2.8 -1.62 0.80 0 0 0</pose><geometry><box><size>0.14 0.14 0.82</size></box></geometry></collision>
+      <visual name="post_s_0_v">
+        <pose>-2.8 -1.62 0.80 0 0 0</pose>
+        <geometry><box><size>0.14 0.14 0.82</size></box></geometry>
+        <material>
+          <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://wooden_bridge/materials/textures/wood_albedo.png</albedo_map>
+            <roughness>0.88</roughness><metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+      <collision name="post_n_1_c"><pose>-1.4 1.62 0.80 0 0 0</pose><geometry><box><size>0.14 0.14 0.82</size></box></geometry></collision>
+      <visual name="post_n_1_v">
+        <pose>-1.4 1.62 0.80 0 0 0</pose>
+        <geometry><box><size>0.14 0.14 0.82</size></box></geometry>
+        <material>
+          <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://wooden_bridge/materials/textures/wood_albedo.png</albedo_map>
+            <roughness>0.88</roughness><metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+      <collision name="post_s_1_c"><pose>-1.4 -1.62 0.80 0 0 0</pose><geometry><box><size>0.14 0.14 0.82</size></box></geometry></collision>
+      <visual name="post_s_1_v">
+        <pose>-1.4 -1.62 0.80 0 0 0</pose>
+        <geometry><box><size>0.14 0.14 0.82</size></box></geometry>
+        <material>
+          <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://wooden_bridge/materials/textures/wood_albedo.png</albedo_map>
+            <roughness>0.88</roughness><metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+      <collision name="post_n_2_c"><pose>0.0 1.62 0.80 0 0 0</pose><geometry><box><size>0.14 0.14 0.82</size></box></geometry></collision>
+      <visual name="post_n_2_v">
+        <pose>0.0 1.62 0.80 0 0 0</pose>
+        <geometry><box><size>0.14 0.14 0.82</size></box></geometry>
+        <material>
+          <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://wooden_bridge/materials/textures/wood_albedo.png</albedo_map>
+            <roughness>0.88</roughness><metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+      <collision name="post_s_2_c"><pose>0.0 -1.62 0.80 0 0 0</pose><geometry><box><size>0.14 0.14 0.82</size></box></geometry></collision>
+      <visual name="post_s_2_v">
+        <pose>0.0 -1.62 0.80 0 0 0</pose>
+        <geometry><box><size>0.14 0.14 0.82</size></box></geometry>
+        <material>
+          <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://wooden_bridge/materials/textures/wood_albedo.png</albedo_map>
+            <roughness>0.88</roughness><metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+      <collision name="post_n_3_c"><pose>1.4 1.62 0.80 0 0 0</pose><geometry><box><size>0.14 0.14 0.82</size></box></geometry></collision>
+      <visual name="post_n_3_v">
+        <pose>1.4 1.62 0.80 0 0 0</pose>
+        <geometry><box><size>0.14 0.14 0.82</size></box></geometry>
+        <material>
+          <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://wooden_bridge/materials/textures/wood_albedo.png</albedo_map>
+            <roughness>0.88</roughness><metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+      <collision name="post_s_3_c"><pose>1.4 -1.62 0.80 0 0 0</pose><geometry><box><size>0.14 0.14 0.82</size></box></geometry></collision>
+      <visual name="post_s_3_v">
+        <pose>1.4 -1.62 0.80 0 0 0</pose>
+        <geometry><box><size>0.14 0.14 0.82</size></box></geometry>
+        <material>
+          <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://wooden_bridge/materials/textures/wood_albedo.png</albedo_map>
+            <roughness>0.88</roughness><metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+      <collision name="post_n_4_c"><pose>2.8 1.62 0.80 0 0 0</pose><geometry><box><size>0.14 0.14 0.82</size></box></geometry></collision>
+      <visual name="post_n_4_v">
+        <pose>2.8 1.62 0.80 0 0 0</pose>
+        <geometry><box><size>0.14 0.14 0.82</size></box></geometry>
+        <material>
+          <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://wooden_bridge/materials/textures/wood_albedo.png</albedo_map>
+            <roughness>0.88</roughness><metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+      <collision name="post_s_4_c"><pose>2.8 -1.62 0.80 0 0 0</pose><geometry><box><size>0.14 0.14 0.82</size></box></geometry></collision>
+      <visual name="post_s_4_v">
+        <pose>2.8 -1.62 0.80 0 0 0</pose>
+        <geometry><box><size>0.14 0.14 0.82</size></box></geometry>
+        <material>
+          <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://wooden_bridge/materials/textures/wood_albedo.png</albedo_map>
+            <roughness>0.88</roughness><metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

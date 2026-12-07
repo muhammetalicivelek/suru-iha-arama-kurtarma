@@ -1,7 +1,7 @@
 # Sürü İHA Arama-Kurtarma Projesi — Güncel Kodlama ve Uygulama Planlaması
 
-**Son Güncelleme:** 5 Aralık 2026  
-**Durum:** TÜBİTAK 2209-A başvurusu ve **Aşama 1** kodlaması tamamlanıp GitHub'a (`suru-iha-arama-kurtarma`) yüklendi. Aşama 1 doğrulama uçuşu sonrası **Aşama 2 (Çift İHA Sürü Mimarisi)** ile devam edilecek.
+**Son Güncelleme:** 7 Aralık 2026  
+**Durum:** TÜBİTAK 2209-A başvurusu, **Aşama 1** ve **Aşama 1.5 (80x80 m Ultra-Gerçekçi Karma Afet/Dere/Kırsal Dünya, Hareketli Yürüyen İnsanlar, YOLOv8m-Pose Ayak Temas Konumlandırması ve Saha Fiziği)** tamamlanıp uçuş testleriyle doğrulandı (**5/5 Kazazede, 0,34 m ortalama konum hatası**). Sıradaki aşama **Aşama 2 (Çift İHA Sürü Mimarisi)**.
 
 ---
 
@@ -15,11 +15,19 @@
 2. **[TAMAMLANDI] AŞAMA 1 — Hedef 3:**
    - Tek İHA ($N = 1$) ile **Otonom Boustrophedon (Zikzak) Alan Tarama**, **Görevli/Kazazede Ayırt Etme (HSV Kıyafet Rengi Analizi + Kenar Koruması)**, **Çoklu Kazazede Hafızası ($4,0\text{ m}$ Tekilleştirme)** ve **2 Saniye Durağan Hover Konum Doğrulama** (`autonomous_sweeper_node.py`).
 
-3. **[SIRADAKİ ÖNCELİK – AŞAMA 2] Hedef 4:**
-   - Çift İHA'lı Sürü Mimarisi (`/drone1` ve `/drone2` isim alanı izolasyonu, $60 \times 60\text{ m}$ alanın iki eşit $30 \times 60\text{ m}$ sektöre bölünmesi, paralel zikzak tarama ve $T_1$ ile $T_2$ tarama sürelerinin karşılaştırılması).
+2.5. **[TAMAMLANDI — 5/5 KAZAZEDE, 0,34 m ORTALAMA HATA DOĞRULANDI] AŞAMA 1.5 — Genişletilmiş (80x80 m) Ultra-Gerçekçi Afet/Kırsal Dünya, Hareketli İnsanlar, YOLOv8-Pose Ayak Temas Konumlandırması ve Saha Fiziği:**
+   - **Görsel Sahne (`220 x 220 m` Arazi, `80 x 80 m` Görev Alanı):** `2048 x 2048` PBR dokulu 3B engebeli arazi (`disaster_terrain`), `(0, 0)` AFAD Komuta Üssü (`command_tent`, `rescue_ambulance`, `rescue_fire_truck`, `H1/H2` kalkış pistleri), Batı yakasında (`Doğu 0–38 m`) **Kentsel Deprem Mahallesi** (şehir cadde ağı, `collapsed_police_station_pbr`, `Collapsed House`, 3B `rubble_cluster` molozlar, eğilmiş/devrilmiş `Lamp Post` sokak lambaları, `SUV`, `Pickup`, `civilian_hatchback`, `street_dumpster`, dubalar ve bariyerler) ve Doğu yakasında (`Doğu 38–80 m`) **Dere, Köprü ve Kırsal/Ormanlık Arazi** (parlak yansımalı kıvrımlı dere yatağı, `wooden_bridge` 3B ahşap/taş köprü, `rural_cabin_ruin` dağ kulübesi kalıntısı, `rural_stone_ruin` taş duvarlar, `bush_cluster` çalılıklar, `Pine Tree`, `Oak Tree` ve `Falling Rock 1/2` kayalıklar).
+   - **Sabit + Hareketli (Yürüyen `<actor>`) İnsan Senaryosu (8 Kişi) & `YOLOv8m-Pose` Ayak Temas Geometrisi:** **3 ağır yaralı sabit kazazede** + **2 yürüyerek yardım arayan fotogerçekçi hareketli kazazede** (`FemaleVisitorWalk`, `CasualtyOrangeWalk`) + **1 sabit mavi görevli** + **2 yürüyerek devriye/arama yapan mavi üniformalı görevli** (`WorkerBlueWalk`). GPU aktifken `YOLOv8m-Pose` iskelet modeli kullanılarak: (1) eklem doğrulaması + çevre zemin renk/parlaklık kıyasıyla İHA/bina gölgeleri elenir, (2) ayakta yürüyen kazazedelerde göğüs merkezi yerine doğrudan `Z = 0` zemine basan **ayak bileği noktası** izdüşürülerek boy/perspektif hatası giderilir.
+   - **Fizik, Rota ve Duruş Şartları:** İHA gövdesinde aktif fiziksel rüzgâr (`<enable_wind>true</enable_wind>`, `3,5 m/s` temel rüzgâr + `~5,0 m/s` darbe/türbülans), **`7,5 m` güvenli tarama irtifası**, 3B insan yüksekliği ve rüzgâr yatış payını kapatan **`%36` şerit örtüşmesi (`10` simetrik şerit)** ve yürüyen kazazedelerin `90°` tepe kör noktasına girmesini önleyen **`1,85 m` dinamik görüş mesafesi koruma (kameraman refleksi)**.
 
-4. **[EN SON YAPILACAK – AŞAMA 3] Hedef 2 & Hedef 5:**
-   - Yer Kontrol İstasyonu (YKİ) Harita ve Operatör Arayüzü (`gcs_gui_node.py`) ve Ağ Bant Genişliği Ölçüm Betiği (`Senaryo A` vs `Senaryo B`).
+3. **[SIRADAKİ ÖNCELİK – AŞAMA 2] Hedef 4:**
+   - Çift İHA'lı Sürü Mimarisi (`/drone1` ve `/drone2` isim alanı izolasyonu, $80 \times 80\text{ m}$ alanın iki eşit $40 \times 80\text{ m}$ sektöre [Kentsel Deprem Sektörü ve Kırsal Dere/Orman Sektörü] bölünmesi, paralel zikzak tarama ve $T_1$ ile $T_2$ tarama sürelerinin karşılaştırılması).
+
+4. **[AŞAMA 3] Hedef 2 & Hedef 5:**
+   - Yer Kontrol İstasyonu (YKİ) Harita ve Operatör Arayüzü (`gcs_gui_node.py`), Termal Kamera Ekran Modu entegrasyonu ve Ağ Bant Genişliği Ölçüm Betiği (`Senaryo A` vs `Senaryo B`).
+
+5. **[AŞAMA 4 – İLERİ OPERASYON SENARYOSU] Gece Arama-Kurtarma Modu:**
+   - Gece afet sahası (`22:30` ay ışığı + sokak aydınlatması) + **İHA Altı LED Arama Projektörü (`Spot Light`)** + **Termal Kamera (`37°C` ısı tespiti)** işbirliğiyle zifiri karanlıkta canlı insan yakalama ve projektör ışığında görevli/kazazede renk ayrımı testi.
 
 ---
 
@@ -74,3 +82,9 @@ Proje boyunca tespit edilen sınır durumları (edge-case) ve ileri seviye geli�
    - **Uygulanacak Çözüm:**
      - **Aynı Kare Kümeleme:** Aynı kamera karesi (`timestamp` aynı) içinde birden fazla kırmızı `KAZAZEDE` kutusu tespit edildiğinde bunların kesin olarak farklı bireyler olduğu bilindiğinden aralarındaki tekilleştirme eşiği `~0,8 m` seviyesine indirilecek ve tek `VERIFY_HOVER` duruşunda ayrı ayrı (`Kazazede #1`, `Kazazede #2`) kaydedilecek.
      - **Nesne Takibi (`ByteTrack`):** Gerekirse `YOLOv8` modelinin yerleşik `model.track()` (`ByteTrack`) özelliğiyle her kazazedeye tekil `Track ID` atanarak hareket halindeki mükerrer okumalar mesafe çemberine bağımlı kalmadan ayrıştırılacak.
+
+2. **[PLAN #2 — Termal Kamera (`37°C` Vücut Isısı) ve YKİ Termal Görüntü Modu]:**
+   - Aşama 3 (Operatör Arayüzü / YKİ) aşamasında İHA'ya hafif (`320x240`, `15 FPS`) `thermal_camera` sensörü eklenerek hem `37°C` canlılık doğrulaması yapılacak hem de YKİ operatör panelinde **"Normal Renkli Kamera / Termal Kamera"** görünüm geçişi sunulacak.
+
+3. **[PLAN #3 — Gece Arama-Kurtarma Operasyonu Modu (Termal + İHA Altı LED Arama Projektörü)]:**
+   - Dünyanın gece moduna (`22:30` ay ışığı + sokak lambaları) alındığı senaryoda; **Termal Kamera** zifiri karanlıkta sıcak insanı kaçırmadan yakalayacak, İHA'nın karnındaki **LED Arama Projektörü (`Spot Light`)** ise kameranın baktığı yeri aydınlatarak `YOLOv8-Pose` iskelet tespitinin ve `HSV` mavi görevli / kazazede renk ayrımının gece şartlarında da çalışmasını doğrulayacak.

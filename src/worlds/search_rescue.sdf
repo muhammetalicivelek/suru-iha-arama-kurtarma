@@ -1,14 +1,18 @@
 <?xml version="1.0" ?>
-<sdf version="1.8">
+<sdf version="1.9">
   <world name="search_rescue">
+    <!-- 250 Hz ODE Fizik Motoru -->
     <physics type="ode">
       <max_step_size>0.004</max_step_size>
       <real_time_factor>1.0</real_time_factor>
+      <real_time_update_rate>250</real_time_update_rate>
     </physics>
 
-    <!-- Yerçekimi, Manyetik Alan ve WGS84 Küresel Koordinat Başlangıcı -->
+    <!-- Yercekimi, Manyetik Alan, Adyabatik Atmosfer ve WGS84 Kuresel Koordinat Baslangici -->
     <gravity>0 0 -9.8</gravity>
     <magnetic_field>6.0e-6 2.3e-5 -4.2e-5</magnetic_field>
+    <atmosphere type="adiabatic"/>
+
     <spherical_coordinates>
       <surface_model>EARTH_WGS84</surface_model>
       <world_frame_orientation>ENU</world_frame_orientation>
@@ -17,145 +21,515 @@
       <elevation>0</elevation>
     </spherical_coordinates>
 
+    <!-- Gercekci Bulutlu Gokyuzu, Golgeler ve Hafif Afet Tozu/Pusu (Fog) -->
+    <scene>
+      <ambient>0.46 0.46 0.48 1.0</ambient>
+      <background>0.74 0.77 0.80 1.0</background>
+      <grid>false</grid>
+      <shadows>true</shadows>
+      <sky>
+        <time>15.5</time>
+        <sunrise>6.0</sunrise>
+        <sunset>20.0</sunset>
+        <clouds>
+          <speed>7.0</speed>
+          <direction>0.65</direction>
+          <humidity>0.45</humidity>
+          <mean_size>0.55</mean_size>
+        </clouds>
+      </sky>
+      <fog>
+        <color>0.76 0.75 0.72 1.0</color>
+        <type>linear</type>
+        <start>38.0</start>
+        <end>300.0</end>
+        <density>0.007</density>
+      </fog>
+    </scene>
+
+    <!-- Acili Ogleden Sonra Gunes Isigi -->
+    <light name="sun_disaster" type="directional">
+      <pose>0 0 500 0 0 0</pose>
+      <cast_shadows>true</cast_shadows>
+      <intensity>1.05</intensity>
+      <direction>-0.45 0.42 -0.78</direction>
+      <diffuse>0.95 0.92 0.86 1.0</diffuse>
+      <specular>0.30 0.29 0.27 1.0</specular>
+      <attenuation>
+        <range>2000</range>
+        <constant>1.0</constant>
+        <linear>0.0</linear>
+        <quadratic>0.0</quadratic>
+      </attenuation>
+    </light>
+
     <!-- Temel Gazebo Sistemleri -->
     <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
     <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
     <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
     <plugin filename="gz-sim-contact-system" name="gz::sim::systems::Contact"/>
 
-    <!-- PX4 Uçuş Sensör Eklentileri -->
+    <!-- PX4 Ucus Sensor Eklentileri -->
     <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
     <plugin filename="gz-sim-air-pressure-system" name="gz::sim::systems::AirPressure"/>
     <plugin filename="gz-sim-air-speed-system" name="gz::sim::systems::AirSpeed"/>
     <plugin filename="gz-sim-magnetometer-system" name="gz::sim::systems::Magnetometer"/>
     <plugin filename="gz-sim-navsat-system" name="gz::sim::systems::NavSat"/>
 
-    <!-- Kamera ve Render Sensörleri -->
+    <!-- Kamera ve Render Sensorleri -->
     <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
       <render_engine>ogre2</render_engine>
     </plugin>
 
-    <!-- Rüzgar Eklentisi (Wind Effects) -->
+    <!-- Gercek Fiziksel Ruzgar Alani (~3.5 m/s temel ruzgar + ~5.0 m/s darbeler ve dikey turbulans) -->
+    <wind>
+      <linear_velocity>3.2 1.4 0.0</linear_velocity>
+    </wind>
     <plugin filename="gz-sim-wind-effects-system" name="gz::sim::systems::WindEffects">
-      <force_approximation_scaling_factor>0.05</force_approximation_scaling_factor>
+      <force_approximation_scaling_factor>0.08</force_approximation_scaling_factor>
       <horizontal>
         <magnitude>
-          <time_for_rise>10</time_for_rise>
-          <linear_magnitude>2.0</linear_magnitude>
+          <time_for_rise>8</time_for_rise>
+          <sin>
+            <amplitude_percent>0.30</amplitude_percent>
+            <period>18</period>
+          </sin>
+          <noise type="gaussian">
+            <mean>0.0</mean>
+            <stddev>0.85</stddev>
+          </noise>
         </magnitude>
         <direction>
-          <time_for_rise>20</time_for_rise>
-          <angle>0.785</angle>
+          <time_for_rise>18</time_for_rise>
+          <sin>
+            <amplitude>0.25</amplitude>
+            <period>28</period>
+          </sin>
+          <noise type="gaussian">
+            <mean>0.0</mean>
+            <stddev>0.15</stddev>
+          </noise>
         </direction>
       </horizontal>
       <vertical>
         <noise type="gaussian">
-          <mean>0</mean>
-          <stddev>0.1</stddev>
+          <mean>0.0</mean>
+          <stddev>0.25</stddev>
         </noise>
       </vertical>
     </plugin>
 
-    <!-- Güneş ve Zemin -->
+    <!-- ========================================================================= -->
+    <!-- 1. 220x220m 3B ENGEBELI ARAZI (80x80m Saha + Cadde Agi + Kivrimli Dere)   -->
+    <!-- ========================================================================= -->
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Sun</uri>
-    </include>
-    <include>
-      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Ground Plane</uri>
+      <name>disaster_terrain</name>
+      <pose>0 0 0 0 0 0</pose>
+      <uri>model://disaster_terrain</uri>
     </include>
 
-    <!-- 60x60 m Arama Sahası Sınır Çizgileri (Nötr Koyu Gri) -->
-    <model name="search_zone_boundary">
+    <!-- ========================================================================= -->
+    <!-- 2. AFAD / ARAMA-KURTARMA KOMUTA USSU ((0, 0) Guney-Bati Kalkis Bolgesi)   -->
+    <!-- ========================================================================= -->
+    <include>
+      <name>afad_komuta_cadiri</name>
+      <pose>-8.2 -4.8 0.0 0 0 0.12</pose>
+      <uri>model://command_tent</uri>
+    </include>
+    <include>
+      <name>ambulans_komuta_ussu</name>
+      <pose>-6.8 5.2 0.0 0 0 0.25</pose>
+      <uri>model://rescue_ambulance</uri>
+    </include>
+    <include>
+      <name>itfaiye_komuta_ussu</name>
+      <pose>6.5 -8.5 0.0 0 0 1.48</pose>
+      <uri>model://rescue_fire_truck</uri>
+    </include>
+    <include>
+      <name>bariyer_komuta_1</name>
+      <pose>-3.5 -5.8 0.0 0 0 0.08</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Jersey Barrier</uri>
+    </include>
+    <include>
+      <name>bariyer_komuta_2</name>
+      <pose>3.8 -5.5 0.0 0 0 -0.08</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Jersey Barrier</uri>
+    </include>
+    <include>
+      <name>duba_komuta_1</name>
       <static>true</static>
-      <link name="boundary_link">
-        <visual name="south_border">
-          <pose>30 0 0.005 0 0 0</pose>
-          <geometry><box><size>60.3 0.20 0.01</size></box></geometry>
-          <material><ambient>0.28 0.28 0.28 1</ambient><diffuse>0.28 0.28 0.28 1</diffuse></material>
-        </visual>
-        <visual name="north_border">
-          <pose>30 60 0.005 0 0 0</pose>
-          <geometry><box><size>60.3 0.20 0.01</size></box></geometry>
-          <material><ambient>0.28 0.28 0.28 1</ambient><diffuse>0.28 0.28 0.28 1</diffuse></material>
-        </visual>
-        <visual name="west_border">
-          <pose>0 30 0.005 0 0 0</pose>
-          <geometry><box><size>0.20 60.3 0.01</size></box></geometry>
-          <material><ambient>0.28 0.28 0.28 1</ambient><diffuse>0.28 0.28 0.28 1</diffuse></material>
-        </visual>
-        <visual name="east_border">
-          <pose>60 30 0.005 0 0 0</pose>
-          <geometry><box><size>0.20 60.3 0.01</size></box></geometry>
-          <material><ambient>0.28 0.28 0.28 1</ambient><diffuse>0.28 0.28 0.28 1</diffuse></material>
-        </visual>
-        <visual name="sector_divider">
-          <pose>30 30 0.004 0 0 0</pose>
-          <geometry><box><size>0.15 60.0 0.008</size></box></geometry>
-          <material><ambient>0.35 0.35 0.35 1</ambient><diffuse>0.35 0.35 0.35 1</diffuse></material>
-        </visual>
-      </link>
-    </model>
-
-    <!-- ========================================================================= -->
-    <!-- YARALI KAZAZEDELER (4 KİŞİ - FARKLI POZİSYON VE AÇILARDA)                  -->
-    <!-- ========================================================================= -->
-
-    <!-- 1. KAZAZEDE #1: Yerde Sırtüstü Düz Yatan Yaralı (Şerit 2 bölgesi) -->
-    <!-- Gerçek Gövde Merkezi (PX4 NED): Kuzey=16.0 m, Doğu=9.6 m -->
+      <pose>-4.2 1.8 0.0 0 0 0</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Construction Cone</uri>
+    </include>
     <include>
-      <name>kazazede_1_yatan_duz</name>
+      <name>duba_komuta_2</name>
+      <static>true</static>
+      <pose>-4.2 -1.8 0.0 0 0 0</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Construction Cone</uri>
+    </include>
+
+    <!-- ========================================================================= -->
+    <!-- 3. BATI YAKASI (Dogu 0..38 m, Kuzey 0..80 m) - KENTSEL DEPREM MAHALLESI   -->
+    <!-- ========================================================================= -->
+
+    <!-- Yikilmis Konut #1 (Maks 5.80 m - Kazazede #1 hemen dogu onunde) -->
+    <include>
+      <name>yikik_ev_1</name>
+      <pose>-2.2 21.5 0.0 0 0 0.0</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Collapsed House</uri>
+    </include>
+
+    <!-- Yikilmis Buyuk Kamu Binasi / Karakol (Maks 5.58 m - Hareketli Kazazede #2 dogu caddesinde) -->
+    <include>
+      <name>yikik_karakol_binasi</name>
+      <pose>5.8 53.0 0.0 0 0 0.0</pose>
+      <uri>model://collapsed_police_station_pbr</uri>
+    </include>
+
+    <!-- Kuzey Kavsagi Yikilmis Konut #2 (Maks 5.80 m) -->
+    <include>
+      <name>yikik_ev_kuzey</name>
+      <pose>24.5 74.0 0.0 0 0 1.5708</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Collapsed House</uri>
+    </include>
+
+    <!-- Saha Disi Bati Arka Sokak Yikik Binalar (Sehir Ufuk Derinligi) -->
+    <include>
+      <name>yikik_ev_dis_bati_1</name>
+      <pose>-21.0 42.0 0.0 0 0 -0.35</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Collapsed House</uri>
+    </include>
+    <include>
+      <name>yikik_ev_dis_bati_2</name>
+      <pose>-20.0 72.0 0.0 0 0 0.45</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Collapsed House</uri>
+    </include>
+
+    <!-- 3B Beton ve Tugla Moloz Yiginlari -->
+    <include>
+      <name>moloz_yigini_1</name>
+      <pose>6.2 11.5 0.0 0 0 0.40</pose>
+      <uri>model://rubble_cluster</uri>
+    </include>
+    <include>
+      <name>moloz_yigini_2</name>
+      <pose>24.0 13.0 0.0 0 0 -0.65</pose>
+      <uri>model://rubble_cluster</uri>
+    </include>
+    <include>
+      <name>moloz_yigini_3</name>
+      <pose>27.5 43.0 0.0 0 0 1.15</pose>
+      <uri>model://rubble_cluster</uri>
+    </include>
+    <include>
+      <name>moloz_yigini_4</name>
+      <pose>9.5 71.0 0.0 0 0 0.25</pose>
+      <uri>model://rubble_cluster</uri>
+    </include>
+    <include>
+      <name>moloz_yigini_5</name>
+      <pose>31.0 54.0 0.0 0 0 -1.05</pose>
+      <uri>model://rubble_cluster</uri>
+    </include>
+
+    <!-- Kurtarma Araclari (Itfaiye + Ambulans) ve Terk Edilmis Sivil Araclar (SUV, Pickup, Hatchback) -->
+    <include>
+      <name>ambulans_guney_cadde</name>
+      <pose>16.5 -8.5 0.0 0 0 1.54</pose>
+      <uri>model://rescue_ambulance</uri>
+    </include>
+    <include>
+      <name>itfaiye_kuzey_mudahale</name>
+      <pose>16.2 86.5 0.0 0 0 -1.52</pose>
+      <uri>model://rescue_fire_truck</uri>
+    </include>
+    <include>
+      <name>hasarli_pickup_1</name>
+      <pose>13.5 6.8 0.0 0 0 0.35</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Pickup</uri>
+    </include>
+    <include>
+      <name>hasarli_suv_1</name>
+      <pose>19.5 39.8 0.0 0 0 -0.52</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/SUV</uri>
+    </include>
+    <include>
+      <name>hasarli_hatchback_1</name>
+      <pose>14.2 63.5 0.0 0 0 0.72</pose>
+      <uri>model://civilian_hatchback</uri>
+    </include>
+    <include>
+      <name>hasarli_pickup_bati</name>
+      <pose>-10.5 24.0 0.0 0 0 1.40</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Pickup</uri>
+    </include>
+
+    <!-- Sokak Detaylari: Konteynerler, Bariyerler, Dubalar ve Depremde Egilmis/Devrilmis Sokak Lambalari -->
+    <include>
+      <name>sokak_konteyneri_1</name>
+      <pose>21.5 29.5 0.0 0 0 0.15</pose>
+      <uri>model://street_dumpster</uri>
+    </include>
+    <include>
+      <name>sokak_konteyneri_2</name>
+      <pose>11.5 59.5 0.0 0 0 1.55</pose>
+      <uri>model://street_dumpster</uri>
+    </include>
+    <include>
+      <name>bariyer_cadde_girisi</name>
+      <pose>16.5 -2.2 0.0 0 0 0.04</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Jersey Barrier</uri>
+    </include>
+    <include>
+      <name>bariyer_kavsak</name>
+      <pose>11.8 35.5 0.0 0 0 1.45</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Jersey Barrier</uri>
+    </include>
+    <include>
+      <name>duba_kavsak_1</name>
+      <static>true</static>
+      <pose>14.5 33.0 0.0 0 0 0</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Construction Cone</uri>
+    </include>
+    <include>
+      <name>duba_kavsak_2</name>
+      <static>true</static>
+      <pose>18.5 33.0 0.0 0 0 0</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Construction Cone</uri>
+    </include>
+    <!-- Depremde Yana Egilmis Sokak Lambasi (Maks Z ~ 5.9 m -> 7.5 m irtifa altinda guvenli!) -->
+    <include>
+      <name>egilmis_sokak_lambasi_1</name>
+      <pose>12.5 22.0 -0.2 0.62 0.0 0.4</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lamp Post</uri>
+    </include>
+    <!-- Depremde Yere Devrilmis Sokak Lambasi -->
+    <include>
+      <name>devrilmis_sokak_lambasi_2</name>
+      <pose>20.8 59.8 0.28 1.50 0.0 0.95</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lamp Post</uri>
+    </include>
+    <!-- Saha Disi Bati Sokak Lambasi -->
+    <include>
+      <name>dis_sokak_lambasi_3</name>
+      <pose>-8.0 -12.0 0.0 0.08 0.0 0.0</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lamp Post</uri>
+    </include>
+
+    <!-- ========================================================================= -->
+    <!-- 4. DOGU YAKASI (Dogu 38..80+ m) - DERE, KOPRU, KULUBE, ORMAN VE KAYALIK   -->
+    <!-- ========================================================================= -->
+
+    <!-- Kivrimli Dere Uzerinde 3B Ahsap ve Tas Kirsal Kopru (Tam (50.5, 35.5) Gecisinde!) -->
+    <include>
+      <name>kirsal_dere_koprusu</name>
+      <pose>50.5 35.5 0.0 0 0 -0.06</pose>
+      <uri>model://wooden_bridge</uri>
+    </include>
+
+    <!-- Kirsal Yari Yikilmis Tas/Ahsap Dag Kulubesi Kalintisi -->
+    <include>
+      <name>yikik_dag_kulubesi</name>
+      <pose>74.0 56.5 0.0 0 0 -0.42</pose>
+      <uri>model://rural_cabin_ruin</uri>
+    </include>
+
+    <!-- Kasaba-Kirsal Gecisindeki Yikik Tas Bahce Duvarlari -->
+    <include>
+      <name>kirsal_tas_duvar_1</name>
+      <pose>36.5 16.5 0.0 0 0 0.30</pose>
+      <uri>model://rural_stone_ruin</uri>
+    </include>
+    <include>
+      <name>kirsal_tas_duvar_2</name>
+      <pose>37.2 61.0 0.0 0 0 -0.55</pose>
+      <uri>model://rural_stone_ruin</uri>
+    </include>
+    <include>
+      <name>kirsal_tas_duvar_3</name>
+      <pose>61.5 47.0 0.0 0 0 0.85</pose>
+      <uri>model://rural_stone_ruin</uri>
+    </include>
+
+    <!-- Dere Kiyisi ve Orman Acikligi Dogal Calilik Kumeleri (bush_cluster) -->
+    <include><name>calilik_1</name><pose>46.5 27.5 0.0 0 0 0.2</pose><uri>model://bush_cluster</uri></include>
+    <include><name>calilik_2</name><pose>54.8 43.0 0.0 0 0 1.1</pose><uri>model://bush_cluster</uri></include>
+    <include><name>calilik_3</name><pose>49.0 56.0 0.0 0 0 2.0</pose><uri>model://bush_cluster</uri></include>
+    <include><name>calilik_4</name><pose>56.5 14.5 0.0 0 0 0.7</pose><uri>model://bush_cluster</uri></include>
+    <include><name>calilik_5</name><pose>66.0 28.0 0.2 0 0 1.5</pose><uri>model://bush_cluster</uri></include>
+    <include><name>calilik_6</name><pose>74.5 39.5 0.2 0 0 2.6</pose><uri>model://bush_cluster</uri></include>
+    <include><name>calilik_7</name><pose>59.0 71.5 0.2 0 0 0.4</pose><uri>model://bush_cluster</uri></include>
+    <include><name>calilik_8</name><pose>42.5 8.0 0.0 0 0 1.9</pose><uri>model://bush_cluster</uri></include>
+
+    <!-- Kirsal Bolge Cam Agaclari (Maks 5.08 m - Tum kazazede acikliklari >8 m temiz!) -->
+    <include><name>cam_agaci_1</name><pose>40.5 7.5 0.0 0 0 0.4</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Pine Tree</uri></include>
+    <include><name>cam_agaci_2</name><pose>58.5 9.5 0.0 0 0 1.2</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Pine Tree</uri></include>
+    <include><name>cam_agaci_3</name><pose>71.5 14.5 0.2 0 0 2.1</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Pine Tree</uri></include>
+    <include><name>cam_agaci_4</name><pose>68.5 25.5 0.2 0 0 0.8</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Pine Tree</uri></include>
+    <include><name>cam_agaci_5</name><pose>76.0 33.0 0.1 0 0 1.9</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Pine Tree</uri></include>
+    <include><name>cam_agaci_6</name><pose>43.5 47.0 0.0 0 0 2.6</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Pine Tree</uri></include>
+    <include><name>cam_agaci_7</name><pose>58.5 54.0 0.0 0 0 0.3</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Pine Tree</uri></include>
+    <include><name>cam_agaci_8</name><pose>46.5 73.5 0.0 0 0 1.5</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Pine Tree</uri></include>
+    <include><name>cam_agaci_9</name><pose>61.0 75.5 0.2 0 0 2.2</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Pine Tree</uri></include>
+    <include><name>cam_agaci_10</name><pose>76.5 73.0 0.0 0 0 0.9</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Pine Tree</uri></include>
+
+    <!-- Dis Orman Cevresi Cam ve Mese Agaclari (Genis 220x220m Ufuk) -->
+    <include><name>cam_dis_1</name><pose>88.0 15.0 0.4 0 0 0.5</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Pine Tree</uri></include>
+    <include><name>cam_dis_2</name><pose>92.0 38.0 0.5 0 0 1.7</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Pine Tree</uri></include>
+    <include><name>cam_dis_3</name><pose>90.0 66.0 0.5 0 0 2.3</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Pine Tree</uri></include>
+    <include><name>cam_dis_4</name><pose>70.0 89.0 0.4 0 0 1.1</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Pine Tree</uri></include>
+    <include><name>cam_dis_5</name><pose>48.0 88.0 0.3 0 0 0.7</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Pine Tree</uri></include>
+    <include><name>mese_agaci_guney</name><pose>35.0 -9.0 -0.75 0 0 0.4</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Oak Tree</uri></include>
+    <include><name>mese_agaci_dogu_1</name><pose>88.0 52.0 -0.40 0 0 1.4</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Oak Tree</uri></include>
+    <include><name>mese_agaci_dogu_2</name><pose>87.0 26.0 -0.40 0 0 2.5</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Oak Tree</uri></include>
+    <include><name>mese_agaci_kuzey</name><pose>36.0 88.0 -0.50 0 0 2.2</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Oak Tree</uri></include>
+
+    <!-- Kirsal Kayalik Kume ve Buyuk Kaya Kutleleri (Falling Rock 1 & 2 - Static) -->
+    <include><name>kaya_buyuk_1</name><static>true</static><pose>55.5 22.5 0.28 0.1 0.2 0.5</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Falling Rock 1</uri></include>
+    <include><name>kaya_buyuk_2</name><static>true</static><pose>64.5 41.5 0.28 -0.2 0.1 1.4</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Falling Rock 1</uri></include>
+    <include><name>kaya_buyuk_3</name><static>true</static><pose>63.5 60.2 0.26 0.0 0.15 2.3</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Falling Rock 1</uri></include>
+    <include><name>kaya_buyuk_4</name><static>true</static><pose>73.5 20.0 0.34 0.15 -0.1 0.9</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Falling Rock 1</uri></include>
+    <include><name>kaya_orta_1</name><static>true</static><pose>47.8 29.8 0.18 0.1 0.1 0.6</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Falling Rock 2</uri></include>
+    <include><name>kaya_orta_2</name><static>true</static><pose>54.2 39.8 0.18 -0.1 0.2 1.7</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Falling Rock 2</uri></include>
+    <include><name>kaya_orta_3</name><static>true</static><pose>70.8 67.8 0.20 0.2 -0.1 2.4</pose><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Falling Rock 2</uri></include>
+
+    <!-- ========================================================================= -->
+    <!-- 5. KAZAZEDELER (TOPLAM 5 KISI: 3 AGIR YARALI SABIT + 2 YURUYEN HAREKETLI) -->
+    <!-- ========================================================================= -->
+
+    <!-- 1. KAZAZEDE #1 [SABIT]: Yikik Ev #1 Onunde Sirtustu Duz Yatan Yarali -->
+    <!-- Gercek Konum (PX4 NED): Kuzey = 16.0 m, Dogu = 9.6 m -->
+    <include>
+      <name>kazazede_1_sabit_enkaz</name>
       <pose>9.60 15.09 0.18 -1.5708 0.0 0.0</pose>
       <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Rescue Randy</uri>
     </include>
 
-    <!-- 2. KAZAZEDE #2: Ayakta / Hafif Yaslanmış Mahsur Kazazede (Şerit 3 bölgesi) -->
-    <!-- Gerçek Gövde Merkezi (PX4 NED): Kuzey=46.0 m, Doğu=17.3 m -->
+    <!-- 2. KAZAZEDE #2 [HAREKETLI - YURUYEN]: Yikik Karakol Caddesinde Yardim Arayan Sivil -->
+    <!-- Merkez Konum (PX4 NED): Kuzey = 50.0 m (49.25 <-> 50.75 m), Dogu = 20.5 m -->
+    <actor name="kazazede_2_hareketli_cadde">
+      <skin>
+        <filename>model://animated_humans/meshes/FemaleVisitorWalk.dae</filename>
+        <scale>1.0</scale>
+      </skin>
+      <animation name="walk">
+        <filename>model://animated_humans/meshes/FemaleVisitorWalk.dae</filename>
+        <interpolate_x>true</interpolate_x>
+      </animation>
+      <script>
+        <loop>true</loop>
+        <delay_start>0.0</delay_start>
+        <auto_start>true</auto_start>
+        <trajectory id="0" type="walk">
+          <waypoint><time>0.0</time><pose>20.5 49.25 0.0 0 0 1.5708</pose></waypoint>
+          <waypoint><time>3.5</time><pose>20.5 50.75 0.0 0 0 1.5708</pose></waypoint>
+          <waypoint><time>4.3</time><pose>20.5 50.75 0.0 0 0 -1.5708</pose></waypoint>
+          <waypoint><time>7.8</time><pose>20.5 49.25 0.0 0 0 -1.5708</pose></waypoint>
+          <waypoint><time>8.6</time><pose>20.5 49.25 0.0 0 0 1.5708</pose></waypoint>
+        </trajectory>
+      </script>
+    </actor>
+
+    <!-- 3. KAZAZEDE #3 [SABIT]: Kasaba-Kirsal Gecisinde Yikik Tas Duvar Yaninda Yan-Sirtustu Yatan -->
+    <!-- Gercek Konum (PX4 NED): Kuzey = 66.0 m, Dogu = 33.5 m -->
     <include>
-      <name>kazazede_2_ayakta_dik</name>
-      <pose>17.39 45.70 0.05 -0.35 0.0 0.30</pose>
+      <name>kazazede_3_sabit_gecis</name>
+      <pose>33.12 65.21 0.22 -1.30 0.0 -0.45</pose>
       <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Rescue Randy</uri>
     </include>
 
-    <!-- 3. KAZAZEDE #3: Yerde Sırtüstü Sağa Çapraz Yatan Yaralı (Şerit 6 bölgesi) -->
-    <!-- Gerçek Gövde Merkezi (PX4 NED): Kuzey=22.0 m, Doğu=37.4 m -->
-    <include>
-      <name>kazazede_3_sirtustu_capraz</name>
-      <pose>37.84 21.20 0.18 -1.5708 0.0 0.50</pose>
-      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Rescue Randy</uri>
-    </include>
+    <!-- 4. KAZAZEDE #4 [HAREKETLI - YURUYEN]: Ahsap Dere Koprusu Dogu Cikisinda Yardim Arayan Sivil -->
+    <!-- Merkez Konum (PX4 NED): Kuzey = 34.0 m, Dogu = 58.0 m (57.25 <-> 58.75 m) -->
+    <actor name="kazazede_4_hareketli_kopru">
+      <skin>
+        <filename>model://animated_humans/meshes/CasualtyOrangeWalk.dae</filename>
+        <scale>1.0</scale>
+      </skin>
+      <animation name="walk">
+        <filename>model://animated_humans/meshes/CasualtyOrangeWalk.dae</filename>
+        <interpolate_x>true</interpolate_x>
+      </animation>
+      <script>
+        <loop>true</loop>
+        <delay_start>0.0</delay_start>
+        <auto_start>true</auto_start>
+        <trajectory id="0" type="walk">
+          <waypoint><time>0.0</time><pose>57.25 34.0 0.0 0 0 0.0</pose></waypoint>
+          <waypoint><time>3.5</time><pose>58.75 34.0 0.0 0 0 0.0</pose></waypoint>
+          <waypoint><time>4.3</time><pose>58.75 34.0 0.0 0 0 3.1416</pose></waypoint>
+          <waypoint><time>7.8</time><pose>57.25 34.0 0.0 0 0 3.1416</pose></waypoint>
+          <waypoint><time>8.6</time><pose>57.25 34.0 0.0 0 0 0.0</pose></waypoint>
+        </trajectory>
+      </script>
+    </actor>
 
-    <!-- 4. KAZAZEDE #4: Yerde Yan-Sırtüstü Sola Çapraz Yatan Yaralı (Şerit 8 bölgesi) -->
-    <!-- Gerçek Gövde Merkezi (PX4 NED): Kuzey=44.0 m, Doğu=50.6 m -->
+    <!-- 5. KAZAZEDE #5 [SABIT]: Yikik Dag Kulubesi ve Cam Ormani Acikliginda Sirtustu Capraz Yatan -->
+    <!-- Gercek Konum (PX4 NED): Kuzey = 64.0 m, Dogu = 67.5 m -->
     <include>
-      <name>kazazede_4_yan_capraz</name>
-      <pose>50.22 43.21 0.22 -1.30 0.0 -0.45</pose>
+      <name>kazazede_5_sabit_orman</name>
+      <pose>67.94 63.20 0.18 -1.5708 0.0 0.50</pose>
       <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Rescue Randy</uri>
     </include>
 
     <!-- ========================================================================= -->
-    <!-- MAVİ ÜNİFORMALI ARAMA-KURTARMA GÖREVLİLERİ (3 KİŞİ - TÜMÜ ATLANACAK)       -->
+    <!-- 6. MAVI UNIFORMALI KURTARMA GOREVLILERI (1 SABIT + 2 DEVRIYE YURUYEN)     -->
     <!-- ========================================================================= -->
 
-    <!-- 1. GÖREVLİ #1: Ayakta Dik Duran Görevli (Şerit 1 bölgesi: Kuzey=32.0m, Doğu=3.5m) -->
+    <!-- 1. GOREVLI #1 [HAREKETLI - YURUYEN]: Kentsel Enkaz Koridorunda Yuruyerek Arama Yapan Mavi Gorevli -->
+    <actor name="gorevli_1_hareketli_enkaz">
+      <skin>
+        <filename>model://animated_humans/meshes/WorkerBlueWalk.dae</filename>
+        <scale>1.0</scale>
+      </skin>
+      <animation name="walk">
+        <filename>model://animated_humans/meshes/WorkerBlueWalk.dae</filename>
+        <interpolate_x>true</interpolate_x>
+      </animation>
+      <script>
+        <loop>true</loop>
+        <delay_start>0.0</delay_start>
+        <auto_start>true</auto_start>
+        <trajectory id="0" type="walk">
+          <waypoint><time>0.0</time><pose>5.0 33.5 0.0 0 0 1.5708</pose></waypoint>
+          <waypoint><time>6.5</time><pose>5.0 38.5 0.0 0 0 1.5708</pose></waypoint>
+          <waypoint><time>7.5</time><pose>5.0 38.5 0.0 0 0 -1.5708</pose></waypoint>
+          <waypoint><time>14.0</time><pose>5.0 33.5 0.0 0 0 -1.5708</pose></waypoint>
+          <waypoint><time>15.0</time><pose>5.0 33.5 0.0 0 0 1.5708</pose></waypoint>
+        </trajectory>
+      </script>
+    </actor>
+
+    <!-- 2. GOREVLI #2 [SABIT]: Sehir Kavsaginda One Egilmis Hasar/Ekipman Kontrolu Yapan Mavi Gorevli -->
     <include>
-      <name>kurtarma_gorevlisi_1_ayakta</name>
-      <pose>3.50 32.00 0.00 0.0 0.0 -0.50</pose>
+      <name>gorevli_2_sabit_kavsak</name>
+      <pose>26.50 26.00 0.00 -0.28 0.0 0.80</pose>
       <uri>model://rescue_worker_blue</uri>
     </include>
 
-    <!-- 2. GÖREVLİ #2: Öne Eğilmiş Arama Yapan Görevli (Şerit 4 bölgesi: Kuzey=30.0m, Doğu=23.3m) -->
-    <include>
-      <name>kurtarma_gorevlisi_2_egilmis</name>
-      <pose>23.30 30.00 0.00 -0.28 0.0 0.80</pose>
-      <uri>model://rescue_worker_blue</uri>
-    </include>
-
-    <!-- 3. GÖREVLİ #3: Yerde Sırtüstü/Uzanmış Kontrol Yapan Görevli (Şerit 7 bölgesi: Kuzey=35.0m, Doğu=43.5m) -->
-    <include>
-      <name>kurtarma_gorevlisi_3_yatan</name>
-      <pose>43.64 34.10 0.18 -1.5708 0.0 0.15</pose>
-      <uri>model://rescue_worker_blue</uri>
-    </include>
+    <!-- 3. GOREVLI #3 [HAREKETLI - YURUYEN]: Kirsal Dere Kiyisi Boyunca Yuruyerek Arama Yapan Mavi Gorevli -->
+    <actor name="gorevli_3_hareketli_dere">
+      <skin>
+        <filename>model://animated_humans/meshes/WorkerBlueWalk.dae</filename>
+        <scale>1.0</scale>
+      </skin>
+      <animation name="walk">
+        <filename>model://animated_humans/meshes/WorkerBlueWalk.dae</filename>
+        <interpolate_x>true</interpolate_x>
+      </animation>
+      <script>
+        <loop>true</loop>
+        <delay_start>0.0</delay_start>
+        <auto_start>true</auto_start>
+        <trajectory id="0" type="walk">
+          <waypoint><time>0.0</time><pose>45.0 13.5 0.0 0 0 1.5708</pose></waypoint>
+          <waypoint><time>6.5</time><pose>45.0 18.5 0.0 0 0 1.5708</pose></waypoint>
+          <waypoint><time>7.5</time><pose>45.0 18.5 0.0 0 0 -1.5708</pose></waypoint>
+          <waypoint><time>14.0</time><pose>45.0 13.5 0.0 0 0 -1.5708</pose></waypoint>
+          <waypoint><time>15.0</time><pose>45.0 13.5 0.0 0 0 1.5708</pose></waypoint>
+        </trajectory>
+      </script>
+    </actor>
 
   </world>
 </sdf>

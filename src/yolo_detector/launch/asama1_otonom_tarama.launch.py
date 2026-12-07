@@ -12,8 +12,8 @@ def generate_launch_description():
     )
     altitude_arg = DeclareLaunchArgument(
         'altitude_m',
-        default_value='5.0',
-        description='Tarama ucus irtifasi (m)'
+        default_value='7.5',
+        description='Tarama ucus irtifasi (m) - Enkaz (5.8m) ve Agaclarin (5.1m) uzerinde guvenli irtifa'
     )
     verbose_arg = DeclareLaunchArgument(
         'verbose_raw_logs',
@@ -37,7 +37,7 @@ def generate_launch_description():
             'gz', 'topic', '-t', '/gui/track', '-m', 'gz.msgs.CameraTrack',
             '-p',
             "track_mode: FOLLOW, follow_target: {name: 'x500_0'}, "
-            "follow_offset: {x: -3.5, y: -3.5, z: 2.8}, follow_pgain: 1.0, track_pgain: 1.0"
+            "follow_offset: {x: -5.5, y: -5.5, z: 3.8}, follow_pgain: 1.0, track_pgain: 1.0"
         ],
         output='log'
     )

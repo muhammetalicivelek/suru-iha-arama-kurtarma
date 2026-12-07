@@ -31,27 +31,32 @@ class AutonomousSweeperNode(Node):
     def __init__(self):
         super().__init__('autonomous_sweeper_node')
 
-        # --- Gorev ve Alan Parametreleri (Asama 1: 60x60m Tek IHA | Asama 2: 30x60m Sektorler) ---
+        # --- Gorev ve Alan Parametreleri (Asama 1: 80x80m Tek IHA | Asama 2: 40x80m Sektorler) ---
         self.declare_parameter('drone_id', 'drone1')
         self.declare_parameter('target_system_id', 1)
         self.declare_parameter('north_min_m', 0.0)
-        self.declare_parameter('north_max_m', 60.0)
+        self.declare_parameter('north_max_m', 80.0)
         self.declare_parameter('east_min_m', 0.0)
-        self.declare_parameter('east_max_m', 60.0)
-        self.declare_parameter('altitude_m', 5.0)
+        self.declare_parameter('east_max_m', 80.0)
+        self.declare_parameter('altitude_m', 7.5)
         self.declare_parameter('cruise_speed_mps', 3.5)
         self.declare_parameter('hfov_deg', 80.0)
-        self.declare_parameter('overlap_ratio', 0.20)
+        # %36 Serit Ortusmesi: Ayakta/yuruyen insan yuksekligi (~1.7m) 3B kamera piramidi daralmasi
+        # + ruzgarda IHA Roll yatis kaymasi (~0.6m) + kenar guvenlik payini matematiksel olarak kapatir.
+        self.declare_parameter('overlap_ratio', 0.36)
         self.declare_parameter('dedup_radius_m', 4.0)
         self.declare_parameter('verify_hover_sec', 2.0)
         self.declare_parameter('min_verify_samples', 2)
         self.declare_parameter('waypoint_radius_m', 0.90)
         self.declare_parameter('return_home_after_sweep', True)
 
-        # Ground Truth referanslari (4 kazazede - Hata raporu icin)
+        # Ground Truth referanslari (5 kazazede: #1,#3,#5 Sabit | #2,#4 Hareketli Yuruyen)
         self.declare_parameter('ref_lat', 47.397742)
         self.declare_parameter('ref_lon', 8.545594)
-        self.declare_parameter('gt_casualties_ned', [16.0, 9.6, 46.0, 17.3, 22.0, 37.4, 44.0, 50.6])
+        self.declare_parameter(
+            'gt_casualties_ned',
+            [16.0, 9.6, 50.0, 20.5, 66.0, 33.5, 34.0, 58.0, 64.0, 67.5]
+        )
 
         # Konu (Topic) Parametreleri
         self.declare_parameter('odom_topic', '/fmu/out/vehicle_odometry')
@@ -104,10 +109,12 @@ class AutonomousSweeperNode(Node):
         self.drone_vx = 0.0
         self.drone_vy = 0.0
         self.drone_vz = 0.0
+        self.sim_time_s = 0.0
 
         self.warmup_ticks = 0
         self.last_arm_cmd_time = 0.0
         self.mission_start_time = None
+        self.mission_start_sim_s = None
         self.sweep_duration_s = 0.0
         self.summary_printed = False
 
@@ -166,7 +173,7 @@ class AutonomousSweeperNode(Node):
             f"[PİLOT - {self.drone_id}] OTONOM BOUSTROPHEDON TARAYICI HAZIR\n"
             f"  Arama Alanı    : {self.north_max - self.north_min:.0f} x {self.east_max - self.east_min:.0f} m ({area_m2:.0f} m2)\n"
             f"  İrtifa ve Hız  : {self.altitude_m:.1f} m irtifa  |  {self.cruise_speed:.1f} m/s tarama hızı\n"
-            f"  Şerit Planı    : {len(self.strip_east_coords)} paralel şerit (Şerit aralığı: {self.strip_spacing_m:.2f} m, %20 örtüşme)\n"
+            f"  Şerit Planı    : {len(self.strip_east_coords)} paralel şerit (Şerit aralığı: {self.strip_spacing_m:.2f} m, %{self.overlap_ratio * 100:.0f} örtüşme)\n"
             f"----------------------------------------------------------------------"
         )
 
@@ -215,14 +222,46 @@ class AutonomousSweeperNode(Node):
         a = math.sin(d_phi / 2.0) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(d_lam / 2.0) ** 2
         return 2.0 * cls.EARTH_RADIUS * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
 
-    def find_nearest_gt(self, lat: float, lon: float):
+    @staticmethod
+    def eval_actor_loop_offset(sim_t: float) -> float:
+        """search_rescue.sdf icindeki 8.6 sn periyotlu (+-0.75 m) yuruyen kazazede anlik konum farki."""
+        if sim_t <= 0.0:
+            return 0.0
+        tm = sim_t % 8.6
+        if tm < 3.5:
+            return -0.75 + (tm / 3.5) * 1.50
+        if tm < 4.3:
+            return 0.75
+        if tm < 7.8:
+            return 0.75 - ((tm - 4.3) / 3.5) * 1.50
+        return -0.75
+
+    def evaluate_gt_for_samples(self, avg_lat: float, avg_lon: float, samples: list):
+        """
+        Toplanan n_samp fotograf karesinin her birinin GERCEK Gazebo kamera saatindeki (gz_t)
+        anlik yuruyen kazazede konumuyla birebir ortalamasini karsilastirir (Sifir saat/faz kaymasi!).
+        """
         best_gt = None
         best_err = float('inf')
+        valid_ts = [float(s['gz_t']) for s in samples if 0.0 < float(s.get('gz_t', 0.0)) < 1.0e7]
+
         for gt in self.gt_targets:
-            err = self.haversine_distance_m(lat, lon, gt['lat'], gt['lon'])
+            is_moving = gt['id'] in (2, 4)
+            if is_moving and valid_ts:
+                if gt['id'] == 2:
+                    gn = sum(50.0 + self.eval_actor_loop_offset(t) for t in valid_ts) / len(valid_ts)
+                    ge = gt['east_m']
+                else:
+                    gn = gt['north_m']
+                    ge = sum(58.0 + self.eval_actor_loop_offset(t) for t in valid_ts) / len(valid_ts)
+            else:
+                gn, ge = gt['north_m'], gt['east_m']
+
+            glat, glon = self.local_ned_to_wgs84(self.ref_lat, self.ref_lon, gn, ge)
+            err = self.haversine_distance_m(avg_lat, avg_lon, glat, glon)
             if err < best_err:
                 best_err = err
-                best_gt = gt
+                best_gt = dict(gt, north_m=gn, east_m=ge, lat=glat, lon=glon, is_moving=is_moving)
         return best_gt, best_err
 
     def odom_callback(self, msg: VehicleOdometry):
@@ -232,6 +271,8 @@ class AutonomousSweeperNode(Node):
         self.drone_vx = float(msg.velocity[0])
         self.drone_vy = float(msg.velocity[1])
         self.drone_vz = float(msg.velocity[2])
+        if msg.timestamp > 0:
+            self.sim_time_s = float(msg.timestamp) * 1e-6
 
         if not self.odom_received:
             self.home_x = self.drone_x
@@ -254,9 +295,26 @@ class AutonomousSweeperNode(Node):
                 return True
         return False
 
-    def handle_casualty_observation(self, north_m: float, east_m: float, lat: float, lon: float):
+    def compute_standoff_anchor(self, target_n: float, target_e: float, desired_dist: float = 2.15):
+        """
+        Ayakta/yuruyen bir insanin tam dik tepesine (90 derece kor noktaya - sadece sac tepesi gorunumu)
+        binmemek icin IHA'yi hedefe ~2.15 m (~16 derece egik bakis acisi) yatay mesafede konumlandirir.
+        """
+        dx = self.drone_x - target_n
+        dy = self.drone_y - target_e
+        d = math.hypot(dx, dy)
+        if d > 0.25:
+            ux, uy = dx / d, dy / d
+        else:
+            ux, uy = -1.0, 0.0
+        ax = self.clamp(target_n + desired_dist * ux, self.north_min - 2.5, self.north_max + 2.5)
+        ay = self.clamp(target_e + desired_dist * uy, self.east_min - 2.5, self.east_max + 2.5)
+        return ax, ay
+
+    def handle_casualty_observation(self, north_m: float, east_m: float, lat: float, lon: float, gz_t: float = 0.0):
         """SWEEP veya VERIFY_HOVER sirasinda gelen kazazede gozlemlerini isler."""
-        sample = {'north_m': north_m, 'east_m': east_m, 'lat': lat, 'lon': lon}
+        eff_t = gz_t if (0.0 < gz_t < 1.0e7) else self.sim_time_s
+        sample = {'north_m': north_m, 'east_m': east_m, 'lat': lat, 'lon': lon, 'gz_t': eff_t}
 
         if self.state == self.STATE_SWEEP:
             if time.monotonic() < self.resume_cooldown_until:
@@ -264,16 +322,16 @@ class AutonomousSweeperNode(Node):
             if self.is_already_recorded(north_m, east_m):
                 return
 
-            # YENI KAZAZEDE ADAYI! Aninda fren yap ve kazazede uzerinde sabitlenerek VERIFY_HOVER baslat
+            # YENI KAZAZEDE ADAYI! Aninda fren yap ve 2.15m optimal egik bakis mesafesinde VERIFY_HOVER baslat
             self.state = self.STATE_VERIFY_HOVER
             self.verify_enter_time = time.monotonic()
             self.verify_collect_start = None
             self.verify_samples = []
             self.initial_trigger_sample = sample
 
-            # IHA'yi kazazedeyi net gordugu acida (tam kafasinin ustune binmeden ~1m mesafede) durdur
-            self.hover_anchor_x = 0.65 * self.drone_x + 0.35 * north_m
-            self.hover_anchor_y = 0.65 * self.drone_y + 0.35 * east_m
+            self.hover_anchor_x, self.hover_anchor_y = self.compute_standoff_anchor(
+                north_m, east_m, desired_dist=2.15
+            )
 
             self.get_logger().info(
                 f"\n[YENİ KAZAZEDE ADAYI] Yaklaşık konum: ({north_m:.2f}m Kuzey, {east_m:.2f}m Doğu)\n"
@@ -281,21 +339,30 @@ class AutonomousSweeperNode(Node):
             )
 
         elif self.state == self.STATE_VERIFY_HOVER:
-            # Sadece IHA tamamen durduktan (verify_collect_start basladiktan) sonra gelen duragan kareleri topla
-            if self.initial_trigger_sample is not None and self.verify_collect_start is not None:
+            if self.initial_trigger_sample is not None:
                 d_trig = math.hypot(
                     north_m - self.initial_trigger_sample['north_m'],
                     east_m - self.initial_trigger_sample['east_m']
                 )
                 if d_trig <= self.dedup_radius_m:
-                    self.verify_samples.append(sample)
+                    # Dinamik Kor Nokta Korumasi: Eger yuruyen kazazede IHA'nin tam dik altina (<1.55m)
+                    # dogru yururse, IHA kameraman gibi yarim adim geri cekilerek ~2.15m bakis acisini korur!
+                    cur_standoff = math.hypot(self.hover_anchor_x - north_m, self.hover_anchor_y - east_m)
+                    if cur_standoff < 1.55 or cur_standoff > 3.35:
+                        ix, iy = self.compute_standoff_anchor(north_m, east_m, desired_dist=2.15)
+                        self.hover_anchor_x = 0.70 * self.hover_anchor_x + 0.30 * ix
+                        self.hover_anchor_y = 0.70 * self.hover_anchor_y + 0.30 * iy
+
+                    if self.verify_collect_start is not None:
+                        self.verify_samples.append(sample)
 
     def target_gps_callback(self, msg: NavSatFix):
         """geodetic_converter_node tarafindan uretilen WGS84 + NED kazazede mesajini dinler."""
         self.last_gps_msg_time = time.monotonic()
         est_north = float(msg.position_covariance[2])
         est_east = float(msg.position_covariance[3])
-        self.handle_casualty_observation(est_north, est_east, float(msg.latitude), float(msg.longitude))
+        gz_t = float(msg.header.stamp.sec) + float(msg.header.stamp.nanosec) * 1.0e-9
+        self.handle_casualty_observation(est_north, est_east, float(msg.latitude), float(msg.longitude), gz_t=gz_t)
 
     def target_pos_callback(self, msg: PointStamped):
         """Eger geodetic_converter calismiyorsa dogrudan yerel NED konumundan yedek hesaplama yapar."""
@@ -304,7 +371,8 @@ class AutonomousSweeperNode(Node):
         est_north = float(msg.point.x)
         est_east = float(msg.point.y)
         est_lat, est_lon = self.local_ned_to_wgs84(self.ref_lat, self.ref_lon, est_north, est_east)
-        self.handle_casualty_observation(est_north, est_east, est_lat, est_lon)
+        gz_t = float(msg.header.stamp.sec) + float(msg.header.stamp.nanosec) * 1.0e-9
+        self.handle_casualty_observation(est_north, est_east, est_lat, est_lon, gz_t=gz_t)
 
     def finalize_verified_casualty(self):
         """2 saniyelik duragan hover suresi doldugunda olcumlerin ortalamasini alir veya yanlis alarmi eler."""
@@ -324,10 +392,11 @@ class AutonomousSweeperNode(Node):
         avg_lat = sum(s['lat'] for s in samples) / n_samp
         avg_lon = sum(s['lon'] for s in samples) / n_samp
 
-        # Son bir kez 3m tekillestirme kontrolu
+        # Son bir kez tekillestirme kontrolu
         if not self.is_already_recorded(avg_north, avg_east):
-            nearest_gt, err_m = self.find_nearest_gt(avg_lat, avg_lon)
+            nearest_gt, err_m = self.evaluate_gt_for_samples(avg_lat, avg_lon, samples)
             gt_id = nearest_gt['id'] if nearest_gt is not None else 0
+            gt_tip = "Hareketli" if (nearest_gt and nearest_gt.get('is_moving')) else "Sabit"
             kazazede_no = len(self.bulunan_kazazedeler) + 1
 
             record = {
@@ -337,6 +406,7 @@ class AutonomousSweeperNode(Node):
                 'lat': avg_lat,
                 'lon': avg_lon,
                 'gt_id': gt_id,
+                'gt_tip': gt_tip,
                 'error_m': err_m,
                 'samples': n_samp,
             }
@@ -366,7 +436,7 @@ class AutonomousSweeperNode(Node):
                 f"[DOĞRULANDI] KAZAZEDE #{kazazede_no} KAYDEDİLDİ ({n_samp} fotoğraf ortalaması)\n"
                 f"  Saha Konumu (Metre) : {avg_north:.2f} m Kuzey  |  {avg_east:.2f} m Doğu\n"
                 f"  Küresel GPS (WGS84) : {avg_lat:.7f} K  |  {avg_lon:.7f} D\n"
-                f"  Gerçek Hedefe Farkı : {err_m:.2f} metre hata (Gerçek Yaralı #{gt_id}) -> {durum_etiketi}\n"
+                f"  Gerçek Hedefe Farkı : {err_m:.2f} metre hata (Gerçek Yaralı #{gt_id} - {gt_tip}) -> {durum_etiketi}\n"
                 f"----------------------------------------------------------------------\n"
                 f"[TARAMAYA DEVAM] Kaldığı yerden (Şerit {cur_strip}/{tot_strips}) uçuş sürdürülüyor..."
             )
@@ -501,8 +571,9 @@ class AutonomousSweeperNode(Node):
         else:
             mean_err = sum(r['error_m'] for r in self.bulunan_kazazedeler) / len(self.bulunan_kazazedeler)
             for r in self.bulunan_kazazedeler:
+                tip = r.get('gt_tip', 'Sabit')
                 lines.append(
-                    f"  Kazazede #{r['id']} -> Konum: ({r['north_m']:.2f}m K, {r['east_m']:.2f}m D) | "
+                    f"  Kazazede #{r['id']} [{tip:9s}] -> Konum: ({r['north_m']:.2f}m K, {r['east_m']:.2f}m D) | "
                     f"GPS: ({r['lat']:.6f}, {r['lon']:.6f}) | Hata: {r['error_m']:.2f} m"
                 )
             lines.append("--------------------------------------------------------------------------")
@@ -545,6 +616,7 @@ class AutonomousSweeperNode(Node):
 
             if abs(current_alt - self.altitude_m) <= 0.30 and abs(self.drone_vz) < 0.50:
                 self.mission_start_time = now
+                self.mission_start_sim_s = self.sim_time_s if self.sim_time_s > 0.0 else None
                 self.state = self.STATE_SWEEP
                 self.get_logger().info(
                     f"[TARAMA BAŞLADI] İrtifa {current_alt:.1f} m sabitlendi (Süre sayacı başladı) "
@@ -554,7 +626,10 @@ class AutonomousSweeperNode(Node):
         # 3. SWEEP: Paralel Boustrophedon seritlerini sirayla takip et
         elif self.state == self.STATE_SWEEP:
             if self.wp_idx >= len(self.waypoints):
-                self.sweep_duration_s = now - (self.mission_start_time or now)
+                if self.mission_start_sim_s is not None and self.sim_time_s > self.mission_start_sim_s:
+                    self.sweep_duration_s = self.sim_time_s - self.mission_start_sim_s
+                else:
+                    self.sweep_duration_s = now - (self.mission_start_time or now)
                 self.print_mission_summary()
                 if self.return_home_flag:
                     self.state = self.STATE_RETURN_HOME
@@ -595,9 +670,9 @@ class AutonomousSweeperNode(Node):
             dist_anchor = math.hypot(self.hover_anchor_x - self.drone_x, self.hover_anchor_y - self.drone_y)
             elapsed_since_enter = now - self.verify_enter_time
 
-            # IHA duraganlasana kadar (hiz < 0.22 m/s ve hedef ustune gelene kadar, maks 2.2 sn) bekle, sonra 2 sn veri topla
+            # IHA duraganlasana kadar (veya yuruyen hedefi yumusakca takip hizina inene kadar) bekle, sonra 2 sn veri topla
             if self.verify_collect_start is None:
-                if (elapsed_since_enter >= 0.70 and horiz_speed < 0.22 and dist_anchor < 0.55) or elapsed_since_enter >= 2.2:
+                if (elapsed_since_enter >= 0.70 and horiz_speed < 0.32 and dist_anchor < 0.65) or elapsed_since_enter >= 2.0:
                     self.verify_collect_start = now
                     self.get_logger().info(
                         f"[HAVADA SABİTLENDİ] Hız sıfırlandı -> {self.verify_hover_sec:.1f} sn boyunca hassas GPS ortalaması alınıyor..."

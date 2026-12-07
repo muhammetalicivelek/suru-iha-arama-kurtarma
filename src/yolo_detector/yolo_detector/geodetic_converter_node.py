@@ -24,9 +24,13 @@ class GeodeticConverterNode(Node):
         # Simulasyon referans baslangic GPS'i ve Coklu Kazazede Ground Truth konumlari (PX4 NED: [Kuzey_m, Dogu_m])
         self.declare_parameter('ref_lat', 47.397742)
         self.declare_parameter('ref_lon', 8.545594)
-        # search_rescue.sdf icindeki 4 gercek kazazede govde merkezi konumu (NED Kuzey, Dogu):
-        #   #1: (16.0, 9.6), #2: (46.0, 17.3), #3: (22.0, 37.4), #4: (44.0, 50.6)
-        self.declare_parameter('gt_casualties_ned', [16.0, 9.6, 46.0, 17.3, 22.0, 37.4, 44.0, 50.6])
+        # search_rescue.sdf (80x80m saha) icindeki 5 kazazede merkezi (3 Sabit + 2 Hareketli Yuruyen):
+        #   #1 Sabit: (16.0, 9.6), #2 Hareketli: (50.0, 20.5), #3 Sabit: (66.0, 33.5),
+        #   #4 Hareketli: (34.0, 58.0), #5 Sabit: (64.0, 67.5)
+        self.declare_parameter(
+            'gt_casualties_ned',
+            [16.0, 9.6, 50.0, 20.5, 66.0, 33.5, 34.0, 58.0, 64.0, 67.5]
+        )
 
         # Ileriye donuk (Asama 2 Suru) uyumluluk icin parametrik konu adlari
         self.declare_parameter('global_pos_topic', '/fmu/out/vehicle_global_position')
@@ -133,12 +137,34 @@ class GeodeticConverterNode(Node):
         cosy_cosp = 1.0 - 2.0 * (y * y + z * z)
         return math.atan2(siny_cosp, cosy_cosp)
 
-    def find_nearest_gt(self, target_lat: float, target_lon: float):
-        """Tahmin edilen WGS84 konumuna en yakin gercek kazazedeyi (Ground Truth) bulur."""
+    @staticmethod
+    def eval_actor_loop_offset(gz_t: float) -> float:
+        """search_rescue.sdf icindeki 8.6 sn periyotlu (+-0.75 m) yuruyen kazazede anlik Gazebo konum farki."""
+        if gz_t <= 0.0 or gz_t > 1.0e7:
+            return 0.0
+        tm = gz_t % 8.6
+        if tm < 3.5:
+            return -0.75 + (tm / 3.5) * 1.50
+        if tm < 4.3:
+            return 0.75
+        if tm < 7.8:
+            return 0.75 - ((tm - 4.3) / 3.5) * 1.50
+        return -0.75
+
+    def find_nearest_gt(self, target_lat: float, target_lon: float, gz_t: float = 0.0):
+        """Tahmin edilen WGS84 konumuna en yakin gercek kazazedeyi (Gazebo saatiyle eszamanli) bulur."""
         best_gt = None
         best_err = float('inf')
+        ref_lat = float(self.get_parameter('ref_lat').value)
+        ref_lon = float(self.get_parameter('ref_lon').value)
         for gt in self.gt_targets:
-            err = self.haversine_distance_m(target_lat, target_lon, gt['lat'], gt['lon'])
+            gn, ge = gt['north_m'], gt['east_m']
+            if gt['id'] == 2 and 0.0 < gz_t < 1.0e7:
+                gn = 50.0 + self.eval_actor_loop_offset(gz_t)
+            elif gt['id'] == 4 and 0.0 < gz_t < 1.0e7:
+                ge = 58.0 + self.eval_actor_loop_offset(gz_t)
+            glat, glon = self.local_ned_to_wgs84(ref_lat, ref_lon, gn, ge)
+            err = self.haversine_distance_m(target_lat, target_lon, glat, glon)
             if err < best_err:
                 best_err = err
                 best_gt = gt
@@ -185,8 +211,9 @@ class GeodeticConverterNode(Node):
             self.drone_lat, self.drone_lon, delta_north, delta_east
         )
 
-        # 3. En yakin Ground Truth kazazede ile Haversine yatay konum hatasi hesabi (Denklem 7)
-        nearest_gt, error_m = self.find_nearest_gt(target_lat, target_lon)
+        # 3. En yakin Ground Truth kazazede ile Gazebo sim saati (t_gz) eszamanli Haversine hatasi (Denklem 7)
+        gz_t = float(msg.header.stamp.sec) + float(msg.header.stamp.nanosec) * 1.0e-9
+        nearest_gt, error_m = self.find_nearest_gt(target_lat, target_lon, gz_t=gz_t)
         gt_id = float(nearest_gt['id']) if nearest_gt is not None else 0.0
 
         # 4. Standart sensor_msgs/NavSatFix mesajini olustur ve yayinla

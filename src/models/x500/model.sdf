@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <sdf version='1.9'>
   <model name='x500'>
+    <enable_wind>true</enable_wind>
     <include merge='true'>
       <uri>model://x500_base</uri>
     </include>
@@ -101,6 +102,11 @@
             <near>0.1</near>
             <far>300</far>
           </clip>
+          <noise>
+            <type>gaussian</type>
+            <mean>0.0</mean>
+            <stddev>0.007</stddev>
+          </noise>
         </camera>
       </sensor>
     </link>

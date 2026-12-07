@@ -118,12 +118,14 @@ pip3 install --user --break-system-packages -r "${WS_DIR}/requirements.txt"
 # Ultralytics kurulumu numpy>=2 yükseltmesi yaptıysa ROS 2 Jazzy uyumu için 1.26.4'e sabitle:
 pip3 install --user --break-system-packages "numpy==1.26.4"
 
-# YOLOv8n ağırlık dosyasını çalışma alanı köküne önceden indir
+# YOLOv8n ve GPU destekli YOLOv8m ağırlık dosyalarını çalışma alanı köküne önceden indir
 cd "$WS_DIR"
-if [ ! -f "${WS_DIR}/yolov8n.pt" ]; then
-    echo -e "${YELLOW}  -> yolov8n.pt model ağırlığı indiriliyor...${NC}"
-    python3 -c "from ultralytics import YOLO; YOLO('${WS_DIR}/yolov8n.pt')"
-fi
+for y_model in yolov8n.pt yolov8m.pt yolov8m-pose.pt; do
+    if [ ! -f "${WS_DIR}/${y_model}" ]; then
+        echo -e "${YELLOW}  -> ${y_model} model ağırlığı indiriliyor...${NC}"
+        python3 -c "from ultralytics import YOLO; YOLO('${WS_DIR}/${y_model}')"
+    fi
+done
 
 # ------------------------------------------------------------------------------
 # ADIM 4: px4_msgs Paketinin Klonlanması
@@ -147,27 +149,33 @@ if [ -d "${PX4_DIR}/Tools/simulation/gz" ]; then
     ln -sfn "${WS_DIR}/src/worlds/search_rescue.sdf" "${GZ_DIR}/worlds/search_rescue.sdf"
     echo -e "${GREEN}  -> Dünya bağlandı: ${GZ_DIR}/worlds/search_rescue.sdf${NC}"
 
-    # 2) Mavi üniformalı arama-kurtarma görevlisi modelini bağla
-    ln -sfn "${WS_DIR}/src/models/rescue_worker_blue" "${GZ_DIR}/models/rescue_worker_blue"
-    echo -e "${GREEN}  -> Görevli modeli bağlandı: ${GZ_DIR}/models/rescue_worker_blue${NC}"
+    # 2) Tüm yerel 3B PBR afet, dere/köprü, kırsal ve fotogerçekçi yürüyen insan modellerini bağla
+    for local_model in rescue_worker_blue disaster_terrain rubble_cluster rural_stone_ruin rescue_ambulance \
+                       animated_humans collapsed_police_station_pbr rescue_fire_truck civilian_hatchback \
+                       street_dumpster wooden_bridge rural_cabin_ruin command_tent bush_cluster; do
+        ln -sfn "${WS_DIR}/src/models/${local_model}" "${GZ_DIR}/models/${local_model}"
+        echo -e "${GREEN}  -> Model bağlandı: ${GZ_DIR}/models/${local_model}${NC}"
+    done
 
-    # 3) Yere tam dik (90°) bakan kameralı x500 model.sdf dosyasını yedekleyip kopyala
+    # 3) Yere tam dik (90°) bakan kameralı + fiziksel rüzgar ve CMOS gürültülü x500 model.sdf dosyasını kopyala
     if [ -f "${GZ_DIR}/models/x500/model.sdf" ] && [ ! -f "${GZ_DIR}/models/x500/model.sdf.orig" ]; then
         cp "${GZ_DIR}/models/x500/model.sdf" "${GZ_DIR}/models/x500/model.sdf.orig"
     fi
     cp "${WS_DIR}/src/models/x500/model.sdf" "${GZ_DIR}/models/x500/model.sdf"
-    echo -e "${GREEN}  -> Dikey kameralı x500 İHA modeli güncellendi: ${GZ_DIR}/models/x500/model.sdf${NC}"
+    echo -e "${GREEN}  -> Dikey kameralı ve rüzgâr fizikli x500 İHA modeli güncellendi: ${GZ_DIR}/models/x500/model.sdf${NC}"
 else
     echo -e "${RED}[UYARI] ${PX4_DIR}/Tools/simulation/gz bulunamadı!${NC}"
     echo -e "${RED}        PX4 farklı bir klasördeyse 'PX4_DIR=/yol/PX4-Autopilot ./kurulum.sh' şeklinde çalıştırın.${NC}"
 fi
 
-# Gazebo Fuel temel modellerini önbelleğe indir (İlk açılışta donmayı önler)
+# Gazebo Fuel 3B afet ve kırsal çevre modellerini önbelleğe indir (İlk açılışta donmayı önler)
 if command -v gz &> /dev/null; then
-    echo -e "\n${YELLOW}[Adım D] Gazebo Fuel modelleri (Sun, Ground Plane, Rescue Randy) önbelleğe kontrol ediliyor...${NC}"
-    gz fuel download -u "https://fuel.gazebosim.org/1.0/OpenRobotics/models/Sun" 2>/dev/null || true
-    gz fuel download -u "https://fuel.gazebosim.org/1.0/OpenRobotics/models/Ground Plane" 2>/dev/null || true
-    gz fuel download -u "https://fuel.gazebosim.org/1.0/OpenRobotics/models/Rescue Randy" 2>/dev/null || true
+    echo -e "\n${YELLOW}[Adım D] Gazebo Fuel 3B afet ve kırsal modelleri önbelleğe kontrol ediliyor...${NC}"
+    for fuel_model in "Rescue%20Randy" "Collapsed%20House" "Pickup" "SUV" "Jersey%20Barrier" \
+                      "Lamp%20Post" "Construction%20Cone" "Pine%20Tree" "Oak%20Tree" \
+                      "Falling%20Rock%201" "Falling%20Rock%202"; do
+        gz fuel download -u "https://fuel.gazebosim.org/1.0/OpenRobotics/models/${fuel_model}" 2>/dev/null || true
+    done
 fi
 
 # ------------------------------------------------------------------------------

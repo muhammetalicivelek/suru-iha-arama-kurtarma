@@ -23,16 +23,22 @@ class YoloDetectorNode(Node):
     def __init__(self):
         super().__init__('yolo_detector_node')
 
-        ws_weights = os.path.abspath(
-            os.path.join(os.path.dirname(__file__), '..', '..', '..', '..', 'yolov8n.pt')
-        )
-        home_weights = os.path.expanduser('~/swarm_ws/yolov8n.pt')
-        if os.path.exists(ws_weights):
-            default_weights = ws_weights
-        elif os.path.exists(home_weights):
-            default_weights = home_weights
+        ws_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
+        home_root = os.path.expanduser('~/swarm_ws')
+        if torch.cuda.is_available():
+            candidate_names = ['yolov8m-pose.pt', 'yolov8m.pt', 'yolov8n.pt']
         else:
-            default_weights = 'yolov8n.pt'
+            candidate_names = ['yolov8n-pose.pt', 'yolov8n.pt']
+
+        default_weights = 'yolov8n.pt'
+        for cand_name in candidate_names:
+            for root_dir in [ws_root, home_root]:
+                cand_path = os.path.join(root_dir, cand_name)
+                if os.path.exists(cand_path):
+                    default_weights = cand_path
+                    break
+            if os.path.exists(default_weights):
+                break
 
         # Ileriye donuk (Asama 2 Suru) uyumluluk icin parametrik konu adlari
         self.declare_parameter('camera_topic', '/drone/camera/image_raw')
@@ -41,10 +47,10 @@ class YoloDetectorNode(Node):
         self.declare_parameter('target_pos_topic', '/search_rescue/target_position')
         self.declare_parameter('body_offset_topic', '/search_rescue/target_body_offset')
         self.declare_parameter('model_path', default_weights)
-        self.declare_parameter('conf_threshold', 0.35)
+        self.declare_parameter('conf_threshold', 0.30)
         self.declare_parameter('blue_uniform_ratio_threshold', 0.07)
         self.declare_parameter('min_color_saturation_ratio', 0.08)
-        self.declare_parameter('edge_margin_px', 14)
+        self.declare_parameter('edge_margin_px', 22)
         self.declare_parameter('min_consecutive_frames', 3)
         self.declare_parameter('verbose_detections', True)
 
@@ -64,8 +70,9 @@ class YoloDetectorNode(Node):
         self.device = 'cuda:0' if torch.cuda.is_available() else 'cpu'
         hw_label = torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU (Ekran karti pasif)'
         self.model = YOLO(model_path)
+        self.model_label = os.path.splitext(os.path.basename(model_path))[0].upper()
         self.get_logger().info(
-            f"[GÖZCÜ - YOLOv8n] Model yüklendi ({hw_label}) -> İnsan tespiti ve Mavi Görevli ayrımı hazır."
+            f"[GÖZCÜ - {self.model_label}] Model yüklendi ({hw_label}) -> Sabit/Hareketli İnsan tespiti ve Mavi Görevli ayrımı hazır."
         )
 
         # Kamera Parametreleri (640x480, HFOV = 80 derece, Pitch = -90 derece yere tam dik)
@@ -140,10 +147,11 @@ class YoloDetectorNode(Node):
         self.drone_roll, self.drone_pitch, self.drone_yaw = self.quaternion_to_euler_zyx(msg.q)
         self.odometry_received = True
 
-    def classify_blue_uniform(self, bgr_frame: np.ndarray, x1: int, y1: int, x2: int, y2: int):
+    def classify_blue_uniform(self, bgr_frame: np.ndarray, x1: int, y1: int, x2: int, y2: int, kp_xyc=None):
         """
-        Sinirlayici kutu icindeki kiyafet piksellerini HSV renk uzayinda analiz ederek
-        mavi uniformali arama-kurtarma gorevlisi olup olmadigini belirler.
+        Sinirlayici kutu icindeki pikselleri ve iskelet eklemlerini analiz ederek:
+          1) Renkli araziye (cimen/toprak) veya gri zemine dusen IHA/bina golgelerini eler,
+          2) Mavi uniformali arama-kurtarma gorevlisi olup olmadigini belirler.
         """
         h_img, w_img = bgr_frame.shape[:2]
         x1_c = max(0, min(w_img - 1, x1))
@@ -154,18 +162,76 @@ class YoloDetectorNode(Node):
         if (x2_c - x1_c) < 6 or (y2_c - y1_c) < 6:
             return False, 0.0, True
 
+        # Katman 1 (Anatomik Eklem Korumasi): Pose modeli aktifse golgede insan eklemi cikmaz (< 4 eklem -> golge)
+        if kp_xyc is not None and len(kp_xyc) >= 17:
+            valid_kp_count = int(np.count_nonzero(kp_xyc[:, 2] >= 0.30))
+            if valid_kp_count < 4:
+                return False, 0.0, True
+
         crop = bgr_frame[y1_c:y2_c, x1_c:x2_c]
         hsv_crop = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
 
-        # 1) Golge / Gri zemin elenmesi: Insan modelinde ten+kiyafet doygunlugu (S>=35) yuksektir (~%63), golgede %0'dir
+        # Katman 2A: Saf gri zemin golgesi elenmesi
         colored_mask = hsv_crop[:, :, 1] >= 35
         colored_ratio = float(np.count_nonzero(colored_mask)) / float(crop.shape[0] * crop.shape[1])
+        is_shadow = (colored_ratio < self.min_color_ratio)
 
-        # 2) Mavi uniforma araligi (OpenCV HSV: H in [95..135], S >= 75, V >= 45)
+        # Katman 2B: Renkli zemine (yesil cimen / toprak) dusen IHA golgesi elenmesi
+        # Golge, hemen disindaki zeminle ayni renk tonuna (Hue) sahiptir ama sadece daha karanlik ve tekduzedir!
+        if not is_shadow:
+            pad = 12
+            ox1, oy1 = max(0, x1_c - pad), max(0, y1_c - pad)
+            ox2, oy2 = min(w_img, x2_c + pad), min(h_img, y2_c + pad)
+            outer_hsv = cv2.cvtColor(bgr_frame[oy1:oy2, ox1:ox2], cv2.COLOR_BGR2HSV)
+            ring_mask = np.ones((oy2 - oy1, ox2 - ox1), dtype=bool)
+            ring_mask[(y1_c - oy1):(y2_c - oy1), (x1_c - ox1):(x2_c - ox1)] = False
+            if np.count_nonzero(ring_mask) > 30:
+                ring_pixels = outer_hsv[ring_mask]
+                mean_v_in = float(np.mean(hsv_crop[:, :, 2]))
+                mean_v_out = float(np.mean(ring_pixels[:, 2]))
+                med_h_in = float(np.median(hsv_crop[:, :, 0]))
+                med_h_out = float(np.median(ring_pixels[:, 0]))
+                hue_diff = min(abs(med_h_in - med_h_out), 180.0 - abs(med_h_in - med_h_out))
+                std_s_in = float(np.std(hsv_crop[:, :, 1]))
+                std_v_in = float(np.std(hsv_crop[:, :, 2]))
+                if (mean_v_in < 0.78 * mean_v_out) and (hue_diff < 11.0) and (std_s_in < 22.0) and (std_v_in < 24.0):
+                    is_shadow = True
+
+        # 3) Mavi uniforma araligi (OpenCV HSV: H in [95..135], S >= 75, V >= 45)
         blue_mask = cv2.inRange(hsv_crop, (95, 75, 45), (135, 255, 255))
         blue_ratio = float(np.count_nonzero(blue_mask)) / float(crop.shape[0] * crop.shape[1])
-        is_shadow = (colored_ratio < self.min_color_ratio)
         return (blue_ratio >= self.blue_ratio_thresh), blue_ratio, is_shadow
+
+    def select_ground_contact_pixel(self, xyxy, kp_xyc, h: float):
+        """
+        Yerde yatan kazazedede govde merkezini, ayakta duran/yuruyen kazazedede ise
+        dogrudan Z=0 topraga basan ayak bilegi noktasini secerek boy/golge uzamasi hatasini sifirlar.
+        """
+        u_box = float(xyxy[0] + xyxy[2]) / 2.0
+        v_box = float(xyxy[1] + xyxy[3]) / 2.0
+        if kp_xyc is None or len(kp_xyc) < 17 or h < 1.0:
+            return u_box, v_box, "MERKEZ"
+
+        # Ayak bilekleri (15: sol ayak bilegi, 16: sag ayak bilegi)
+        ankles = [kp_xyc[i, :2] for i in (15, 16) if kp_xyc[i, 2] >= 0.38]
+        # Bas/omuz referansi (0: burun, 1-2: gozler, 5-6: omuzlar)
+        heads = [kp_xyc[i, :2] for i in (0, 1, 2) if kp_xyc[i, 2] >= 0.38]
+        if not heads:
+            heads = [kp_xyc[i, :2] for i in (5, 6) if kp_xyc[i, 2] >= 0.38]
+
+        if ankles and heads:
+            ank_xy = np.mean(ankles, axis=0)
+            head_xy = np.mean(heads, axis=0)
+            span_px = float(math.hypot(head_xy[0] - ank_xy[0], head_xy[1] - ank_xy[1]))
+            approx_span_m = (span_px / self.focal_length) * h
+
+            # Yatay boy uzanimi < 1.15m ise kisi AYAKTADIR -> dogrudan topraga basan ayak bilegini sec!
+            if approx_span_m < 1.15:
+                u_ank = float(np.clip(ank_xy[0], xyxy[0], xyxy[2]))
+                v_ank = float(np.clip(ank_xy[1], xyxy[1], xyxy[3]))
+                return u_ank, v_ank, "AYAK"
+
+        return u_box, v_box, "GOVDE"
 
     def is_touching_border(self, x1: int, y1: int, x2: int, y2: int) -> bool:
         """
@@ -176,14 +242,20 @@ class YoloDetectorNode(Node):
         return (x1 <= m) or (y1 <= m) or (x2 >= (self.img_w - m)) or (y2 >= (self.img_h - m))
 
     def register_worker_ned(self, north_m: float, east_m: float):
-        for wx, wy in self.known_workers_ned:
-            if math.hypot(north_m - wx, east_m - wy) < 2.5:
+        now = time.monotonic()
+        self.known_workers_ned = [
+            (wx, wy, wt) for (wx, wy, wt) in self.known_workers_ned if (now - wt) < 6.0
+        ]
+        for idx, (wx, wy, _) in enumerate(self.known_workers_ned):
+            if math.hypot(north_m - wx, east_m - wy) < 2.8:
+                self.known_workers_ned[idx] = (north_m, east_m, now)
                 return
-        self.known_workers_ned.append((north_m, east_m))
+        self.known_workers_ned.append((north_m, east_m, now))
 
     def is_near_known_worker(self, north_m: float, east_m: float) -> bool:
-        for wx, wy in self.known_workers_ned:
-            if math.hypot(north_m - wx, east_m - wy) < 2.5:
+        now = time.monotonic()
+        for wx, wy, wt in self.known_workers_ned:
+            if (now - wt) < 6.0 and math.hypot(north_m - wx, east_m - wy) < 2.8:
                 return True
         return False
 
@@ -234,21 +306,29 @@ class YoloDetectorNode(Node):
             h = abs(self.drone_z)
 
             boxes = results[0].boxes
+            kps_all = (
+                results[0].keypoints.data.cpu().numpy()
+                if (results[0].keypoints is not None and len(results[0].keypoints.data) == len(boxes))
+                else None
+            )
             casualty_seen_this_frame = False
 
             if len(boxes) > 0:
                 # 1. Gecis: Once tum mavi uniformali gorevlileri isle ve konumlarini kaydet
                 parsed_detections = []
-                for box_obj in boxes:
+                for idx_b, box_obj in enumerate(boxes):
                     xyxy = box_obj.xyxy[0].cpu().numpy()
                     conf = float(box_obj.conf[0].cpu().numpy())
                     x1, y1, x2, y2 = int(xyxy[0]), int(xyxy[1]), int(xyxy[2]), int(xyxy[3])
-                    u = (xyxy[0] + xyxy[2]) / 2.0
-                    v = (xyxy[1] + xyxy[3]) / 2.0
-                    is_worker, blue_ratio, is_shadow = self.classify_blue_uniform(cv_image, x1, y1, x2, y2)
+                    kp_xyc = kps_all[idx_b] if kps_all is not None else None
+                    is_worker, blue_ratio, is_shadow = self.classify_blue_uniform(
+                        cv_image, x1, y1, x2, y2, kp_xyc=kp_xyc
+                    )
                     if is_shadow:
-                        # IHA'nin yerdeki gri golgesi veya sinir cizgisi -> Yok say
+                        # IHA'nin veya cevre nesnelerin yerdeki golgesi -> Yok say
                         continue
+
+                    u, v, contact_tag = self.select_ground_contact_pixel(xyxy, kp_xyc, h if h > 0.5 else 7.5)
 
                     dx_level, dy_level, target_x, target_y = None, None, None, None
                     if self.odometry_received and h > 0.5:
@@ -332,7 +412,11 @@ class YoloDetectorNode(Node):
                         )
 
                         if self.consec_casualty_count >= self.min_consec:
-                            stamp = self.get_clock().now().to_msg()
+                            # Dogrudan Gazebo kamerasinin gercek simulasyon zaman damgasini (t_gz) koru!
+                            if msg.header.stamp.sec > 0 or msg.header.stamp.nanosec > 0:
+                                stamp = msg.header.stamp
+                            else:
+                                stamp = self.get_clock().now().to_msg()
 
                             point_msg = PointStamped()
                             point_msg.header.stamp = stamp
@@ -358,12 +442,12 @@ class YoloDetectorNode(Node):
                                 )
 
             if not casualty_seen_this_frame:
-                self.consec_casualty_count = 0
+                self.consec_casualty_count = max(0, min(self.consec_casualty_count, self.min_consec) - 1)
 
             dt = max(1e-4, time.monotonic() - t0)
             inst_fps = 1.0 / dt
             self.fps_ema = inst_fps if self.fps_ema == 0.0 else (0.85 * self.fps_ema + 0.15 * inst_fps)
-            hud_text = f"YOLOv8n FPS: {self.fps_ema:.1f} | Irtifa: {h:.2f}m | Konum: ({self.drone_x:.1f}, {self.drone_y:.1f})m"
+            hud_text = f"{self.model_label} FPS: {self.fps_ema:.1f} | Irtifa: {h:.2f}m | Konum: ({self.drone_x:.1f}, {self.drone_y:.1f})m"
             cv2.rectangle(annotated_frame, (0, 0), (self.img_w, 26), (25, 25, 25), -1)
             cv2.putText(
                 annotated_frame, hud_text, (8, 18),
