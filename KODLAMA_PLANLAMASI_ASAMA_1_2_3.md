@@ -1,7 +1,7 @@
 # Sürü İHA Arama-Kurtarma Projesi — Güncel Kodlama ve Uygulama Planlaması
 
-**Son Güncelleme:** 7 Kasım 2026  
-**Durum:** Planlama onaylandı, bir sonraki oturumda **Aşama 1 (Adım 1.1)** ile kodlamaya devam edilecek.
+**Son Güncelleme:** 5 Aralık 2026  
+**Durum:** TÜBİTAK 2209-A başvurusu ve **Aşama 1** kodlaması tamamlanıp GitHub'a (`suru-iha-arama-kurtarma`) yüklendi. Aşama 1 doğrulama uçuşu sonrası **Aşama 2 (Çift İHA Sürü Mimarisi)** ile devam edilecek.
 
 ---
 
@@ -12,10 +12,10 @@
    - `geodetic_converter_node.py` (2B Pusula/Yaw rotasyonu + WGS84 GPS dönüşümü `/search_rescue/target_gps` + Haversine doğrulaması)
    - `teleop_drone.py` (`R` tuşu ile otonom kalkış ve 20 Hz `TrajectorySetpoint` hız kontrolü; $4,60\text{ m}$ irtifada $0,28\text{ m}$ yatay konumlandırma hatası doğrulandı).
 
-2. **[SIRADAKİ ÖNCELİK – AŞAMA 1] Hedef 3:**
-   - Tek İHA ($N = 1$) ile **Otonom Boustrophedon (Zikzak) Alan Tarama**, **Görevli/Kazazede Ayırt Etme (HSV Kıyafet Rengi Analizi)**, **Çoklu Kazazede Hafızası ($3,0\text{ m}$ Tekilleştirme)** ve **2 Saniye Havada Bekleyerek (Hover) Konum Doğrulama** (`autonomous_sweeper_node.py`).
+2. **[TAMAMLANDI] AŞAMA 1 — Hedef 3:**
+   - Tek İHA ($N = 1$) ile **Otonom Boustrophedon (Zikzak) Alan Tarama**, **Görevli/Kazazede Ayırt Etme (HSV Kıyafet Rengi Analizi + Kenar Koruması)**, **Çoklu Kazazede Hafızası ($4,0\text{ m}$ Tekilleştirme)** ve **2 Saniye Durağan Hover Konum Doğrulama** (`autonomous_sweeper_node.py`).
 
-3. **[SONRAKİ ADIM – AŞAMA 2] Hedef 4:**
+3. **[SIRADAKİ ÖNCELİK – AŞAMA 2] Hedef 4:**
    - Çift İHA'lı Sürü Mimarisi (`/drone1` ve `/drone2` isim alanı izolasyonu, $60 \times 60\text{ m}$ alanın iki eşit $30 \times 60\text{ m}$ sektöre bölünmesi, paralel zikzak tarama ve $T_1$ ile $T_2$ tarama sürelerinin karşılaştırılması).
 
 4. **[EN SON YAPILACAK – AŞAMA 3] Hedef 2 & Hedef 5:**
@@ -60,6 +60,17 @@
 
 ---
 
-## 3. Rapor Durumu Notu (Duraklatıldı)
-- **Bölüm 1 (`1.1`, `1.2`)**, **Bölüm 2 (`2.1`–`2.6`)** ve **`EK-1 Kaynakça`** tamamlanmış ve `/home/muhammet/swarm_ws/TUBITAK_2209A_Bolum1_ve_Bolum2_Son_Hali.docx` dosyasına kaydedilmiştir.
-- **Bölüm 3 (`3.1. İş-Zaman Çizelgesi` ve `3.2. Risk Yönetimi`)** taslağı sohbet geçmişinde hazırdır; kullanıcı inceledikten sonra tekrar tartışılıp `.docx` dosyasına eklenecektir.
+## 3. Rapor Durumu Notu
+- **TÜBİTAK 2209-A Başvurusu:** Tüm bölümler, görseller ve kaynakça tamamlandı ve resmi şablonla birlikte teslim aşamasına getirildi.
+
+---
+
+## 4. İlerleyen Aşamalarda Yapılacak İyileştirmeler ve Tespit Edilen Açıklar (Geliştirme Havuzu)
+
+Proje boyunca tespit edilen sınır durumları (edge-case) ve ileri seviye geliştirmeler burada biriktirilerek uygun aşamalarda sisteme entegre edilecektir:
+
+1. **[AÇIK #1 — Yakın Mesafeli (< 4 m) Çoklu Kazazede Ayrımı]:**
+   - **Mevcut Durum:** Tekilleştirme hafızası (`dedup_radius_m = 4.0 m`) ve `VERIFY_HOVER` sepeti şu an `4,0 metre` yarıçap içindeki tespitleri aynı kazazedeye ait kabul edip ortalamasını alarak tek kayıt oluşturmaktadır. Bu nedenle birbirine `4 metreden` yakın (ör. `1,5 – 2,0 m` yan yana) yatan iki farklı kazazede varsa ikincisi atlanabilir.
+   - **Uygulanacak Çözüm:**
+     - **Aynı Kare Kümeleme:** Aynı kamera karesi (`timestamp` aynı) içinde birden fazla kırmızı `KAZAZEDE` kutusu tespit edildiğinde bunların kesin olarak farklı bireyler olduğu bilindiğinden aralarındaki tekilleştirme eşiği `~0,8 m` seviyesine indirilecek ve tek `VERIFY_HOVER` duruşunda ayrı ayrı (`Kazazede #1`, `Kazazede #2`) kaydedilecek.
+     - **Nesne Takibi (`ByteTrack`):** Gerekirse `YOLOv8` modelinin yerleşik `model.track()` (`ByteTrack`) özelliğiyle her kazazedeye tekil `Track ID` atanarak hareket halindeki mükerrer okumalar mesafe çemberine bağımlı kalmadan ayrıştırılacak.

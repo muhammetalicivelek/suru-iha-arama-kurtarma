@@ -64,8 +64,7 @@
       <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Ground Plane</uri>
     </include>
 
-    <!-- 60x60 m Arama Sahası Sınır Çizgileri (Yalnızca Görsel, Nötr Koyu Gri - YOLO Yanlış Pozitifini Önler) -->
-    <!-- Gazebo ENU: X = Doğu [0..60 m], Y = Kuzey [0..60 m] -->
+    <!-- 60x60 m Arama Sahası Sınır Çizgileri (Nötr Koyu Gri) -->
     <model name="search_zone_boundary">
       <static>true</static>
       <link name="boundary_link">
@@ -89,7 +88,6 @@
           <geometry><box><size>0.20 60.3 0.01</size></box></geometry>
           <material><ambient>0.28 0.28 0.28 1</ambient><diffuse>0.28 0.28 0.28 1</diffuse></material>
         </visual>
-        <!-- Sektör Ayırıcı Orta Çizgi (Doğu = 30 m -> Aşama 2 Sürü Bölme Sınırı) -->
         <visual name="sector_divider">
           <pose>30 30 0.004 0 0 0</pose>
           <geometry><box><size>0.15 60.0 0.008</size></box></geometry>
@@ -98,28 +96,65 @@
       </link>
     </model>
 
-    <!-- 1. KAZAZEDE #1 (Yaralı Sivil) -->
-    <!-- Gazebo ENU: Doğu=10.5 m, Kuzey=18.0 m | PX4 NED: Kuzey(X)=18.0 m, Doğu(Y)=10.5 m -->
+    <!-- ========================================================================= -->
+    <!-- YARALI KAZAZEDELER (4 KİŞİ - FARKLI POZİSYON VE AÇILARDA)                  -->
+    <!-- ========================================================================= -->
+
+    <!-- 1. KAZAZEDE #1: Yerde Sırtüstü Düz Yatan Yaralı (Şerit 2 bölgesi) -->
+    <!-- Gerçek Gövde Merkezi (PX4 NED): Kuzey=16.0 m, Doğu=9.6 m -->
     <include>
-      <name>kazazede_1</name>
-      <pose>10.5 18.0 0 0 0 0</pose>
+      <name>kazazede_1_yatan_duz</name>
+      <pose>9.60 15.09 0.18 -1.5708 0.0 0.0</pose>
       <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Rescue Randy</uri>
     </include>
 
-    <!-- 2. ARAMA-KURTARMA GÖREVLİSİ (Mavi Üniformalı Personel - Atlanacak) -->
-    <!-- Gazebo ENU: Doğu=23.0 m, Kuzey=35.0 m | PX4 NED: Kuzey(X)=35.0 m, Doğu(Y)=23.0 m -->
+    <!-- 2. KAZAZEDE #2: Ayakta / Hafif Yaslanmış Mahsur Kazazede (Şerit 3 bölgesi) -->
+    <!-- Gerçek Gövde Merkezi (PX4 NED): Kuzey=46.0 m, Doğu=17.3 m -->
     <include>
-      <name>kurtarma_gorevlisi</name>
-      <pose>23.0 35.0 0 0 0 0.5</pose>
+      <name>kazazede_2_ayakta_dik</name>
+      <pose>17.39 45.70 0.05 -0.35 0.0 0.30</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Rescue Randy</uri>
+    </include>
+
+    <!-- 3. KAZAZEDE #3: Yerde Sırtüstü Sağa Çapraz Yatan Yaralı (Şerit 6 bölgesi) -->
+    <!-- Gerçek Gövde Merkezi (PX4 NED): Kuzey=22.0 m, Doğu=37.4 m -->
+    <include>
+      <name>kazazede_3_sirtustu_capraz</name>
+      <pose>37.84 21.20 0.18 -1.5708 0.0 0.50</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Rescue Randy</uri>
+    </include>
+
+    <!-- 4. KAZAZEDE #4: Yerde Yan-Sırtüstü Sola Çapraz Yatan Yaralı (Şerit 8 bölgesi) -->
+    <!-- Gerçek Gövde Merkezi (PX4 NED): Kuzey=44.0 m, Doğu=50.6 m -->
+    <include>
+      <name>kazazede_4_yan_capraz</name>
+      <pose>50.22 43.21 0.22 -1.30 0.0 -0.45</pose>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Rescue Randy</uri>
+    </include>
+
+    <!-- ========================================================================= -->
+    <!-- MAVİ ÜNİFORMALI ARAMA-KURTARMA GÖREVLİLERİ (3 KİŞİ - TÜMÜ ATLANACAK)       -->
+    <!-- ========================================================================= -->
+
+    <!-- 1. GÖREVLİ #1: Ayakta Dik Duran Görevli (Şerit 1 bölgesi: Kuzey=32.0m, Doğu=3.5m) -->
+    <include>
+      <name>kurtarma_gorevlisi_1_ayakta</name>
+      <pose>3.50 32.00 0.00 0.0 0.0 -0.50</pose>
       <uri>model://rescue_worker_blue</uri>
     </include>
 
-    <!-- 3. KAZAZEDE #2 (Yaralı Sivil) -->
-    <!-- Gazebo ENU: Doğu=43.2 m, Kuzey=42.0 m | PX4 NED: Kuzey(X)=42.0 m, Doğu(Y)=43.2 m -->
+    <!-- 2. GÖREVLİ #2: Öne Eğilmiş Arama Yapan Görevli (Şerit 4 bölgesi: Kuzey=30.0m, Doğu=23.3m) -->
     <include>
-      <name>kazazede_2</name>
-      <pose>43.2 42.0 0 0 0 -0.7</pose>
-      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Rescue Randy</uri>
+      <name>kurtarma_gorevlisi_2_egilmis</name>
+      <pose>23.30 30.00 0.00 -0.28 0.0 0.80</pose>
+      <uri>model://rescue_worker_blue</uri>
+    </include>
+
+    <!-- 3. GÖREVLİ #3: Yerde Sırtüstü/Uzanmış Kontrol Yapan Görevli (Şerit 7 bölgesi: Kuzey=35.0m, Doğu=43.5m) -->
+    <include>
+      <name>kurtarma_gorevlisi_3_yatan</name>
+      <pose>43.64 34.10 0.18 -1.5708 0.0 0.15</pose>
+      <uri>model://rescue_worker_blue</uri>
     </include>
 
   </world>

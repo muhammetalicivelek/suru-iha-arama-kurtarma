@@ -171,7 +171,7 @@ MicroXRCEAgent udp4 -p 8888
 ---
 
 ### 🌍 Terminal 2: Gazebo Harmonic Afet Sahasını ve PX4 Otopilotunu Başlatın
-`search_rescue` dünyasını ($60 \times 60\text{ m}$ saha, 2 kazazede, 1 mavi görevli) ve dikey kameralı `x500` İHA'yı başlatır *(İlk derleme bilgisayar hızına göre 1–3 dakika sürebilir)*:
+`search_rescue` dünyasını ($60 \times 60\text{ m}$ saha, farklı pozisyonlarda 4 kazazede ve 3 mavi görevli) ve dikey kameralı `x500` İHA'yı başlatır *(İlk derleme bilgisayar hızına göre 1–3 dakika sürebilir)*:
 ```bash
 cd ~/PX4-Autopilot
 PX4_GZ_WORLD=search_rescue make px4_sitl gz_x500
@@ -212,17 +212,14 @@ ros2 run rqt_image_view rqt_image_view /yolo/image_annotated
 
 ## 📊 6. Çalıştırdığınızda Ekranda Neler Göreceksiniz? (Beklenen Akış)
 
-1. **Isınma ve Kalkış (`WARMUP` $\rightarrow$ `TAKEOFF`):** İHA 1,5 saniye boyunca `20 Hz` hız akışı göndererek otopilotu `Offboard` moda alır, motorları `Arm` eder ve kalkış noktasından $5,0\text{ m}$ irtifaya yükselir.
+1. **Isınma ve Kalkış (`WARMUP` $\rightarrow$ `TAKEOFF`):** İHA 1,5 saniye boyunca `20 Hz` hız akışı göndererek otopilotu `Offboard` moda alır, motorları `Arm` eder ve kalkış noktasından $5,0\text{ m}$ irtifaya yükselir (Gazebo ekranı otomatik olarak İHA'yı takip etmeye başlar).
 2. **Zikzak Tarama (`SWEEP`):** $60 \times 60\text{ m}$ alanı `6,71 m` aralıklı **9 paralel şerit (18 köşe noktası)** boyunca $3,5\text{ m/s}$ hızla taramaya başlar.
-3. **2. Şerit (`Doğu ≈ 10,1 m`) — `kazazede_1` Tespiti:**
-   * Kamerada 1. kazazede kırmızı kutuyla yakalanır.
-   * İHA anında fren yapar (`VERIFY_HOVER`), hedefin üzerinde sabitlenir, 2 saniye boyunca durağan ölçüm ortalaması alır ve **`[DOGRULANDI] KAZAZEDE #1 KAYIT ALTINA ALINDI`** çıktısıyla WGS84 koordinatını ve yatay hatayı (`< 1,0 m`) ekrana basar; ardından taramaya kaldığı yerden devam eder.
-4. **4. Şerit (`Doğu ≈ 23,5 m`) — `kurtarma_gorevlisi` Ayrımı:**
-   * Kamerada mavi üniformalı personel görülür; `HSV` filtresi mavi üniformayı tanıyıp **`GOREVLI PERSONEL [Atlandi]`** etiketi basar ve **İHA hiç duraksamadan** yoluna devam eder.
-5. **7. Şerit (`Doğu ≈ 43,6 m`) — `kazazede_2` Tespiti:**
-   * 2. kazazede yakalanır, 2 saniye sabit hover doğrulaması yapılır ve **`KAZAZEDE #2`** olarak kaydedilir.
-6. **Görev Sonu Özeti ve Eve Dönüş (`RETURN_HOME` $\rightarrow$ `AUTO LAND`):**
-   * 9. şerit bittiğinde terminalde toplam görev süresi (**$T_1$**), yörünge izleme hatası (`RMSE`), bulunan tüm kazazedelerin `WGS84` koordinatları ve ortalama yatay konumlandırma hatası tablosu yazdırılır; İHA `(0, 0)` noktasına dönüp otomatik iniş yapar.
+3. **Mavi Görevlilerin Atlanması (Şerit 1, 4 ve 7):**
+   * Ayakta, öne eğilmiş ve yerde uzanmış pozisyonlardaki **3 mavi üniformalı kurtarma görevlisi**, `HSV` filtresiyle tanınıp **`[GÖZCÜ] Mavi üniformalı Kurtarma Görevlisi görüldü -> Yaralı değil, atlandı`** bilgisiyle **hiç duraksamadan** geçilir.
+4. **4 Yaralı Kazazedenin Doğrulanması (Şerit 2, 3, 6 ve 8):**
+   * Sırtüstü düz, ayakta/yaslanmış ve çapraz yatan **4 kazazede** görüldüğünde İHA anında fren yapar (`VERIFY_HOVER`), hız sıfırlandığında 2 saniye boyunca ~50–60 fotoğrafın ortalamasını alır ve **`[DOĞRULANDI] KAZAZEDE KAYDEDİLDİ`** çıktısıyla WGS84 koordinatını ve yatay hatasını (`~0,11 m` ortalama hata) ekrana basar; ardından kaldığı şeritten uçuşuna devam eder.
+5. **Görev Sonu Karnesi ve Eve Dönüş (`RETURN_HOME` $\rightarrow$ `AUTO LAND`):**
+   * 9. şerit bittiğinde terminalde toplam görev süresi (**$T_1$**), şerit takip sapması (`RMSE`), bulunan tüm kazazedelerin `WGS84` koordinatları ve ortalama konumlandırma hatası tablosu yazdırılır; İHA `(0, 0)` noktasına dönüp otomatik iniş yapar.
 
 ---
 

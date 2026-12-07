@@ -24,10 +24,9 @@ class GeodeticConverterNode(Node):
         # Simulasyon referans baslangic GPS'i ve Coklu Kazazede Ground Truth konumlari (PX4 NED: [Kuzey_m, Dogu_m])
         self.declare_parameter('ref_lat', 47.397742)
         self.declare_parameter('ref_lon', 8.545594)
-        # search_rescue.sdf icindeki gercek kazazede konumlari (NED Kuzey, Dogu):
-        #   Kazazede #1: Kuzey=18.0 m, Dogu=10.5 m (Gazebo ENU: X=10.5, Y=18.0)
-        #   Kazazede #2: Kuzey=42.0 m, Dogu=43.2 m (Gazebo ENU: X=43.2, Y=42.0)
-        self.declare_parameter('gt_casualties_ned', [18.0, 10.5, 42.0, 43.2])
+        # search_rescue.sdf icindeki 4 gercek kazazede govde merkezi konumu (NED Kuzey, Dogu):
+        #   #1: (16.0, 9.6), #2: (46.0, 17.3), #3: (22.0, 37.4), #4: (44.0, 50.6)
+        self.declare_parameter('gt_casualties_ned', [16.0, 9.6, 46.0, 17.3, 22.0, 37.4, 44.0, 50.6])
 
         # Ileriye donuk (Asama 2 Suru) uyumluluk icin parametrik konu adlari
         self.declare_parameter('global_pos_topic', '/fmu/out/vehicle_global_position')
@@ -35,7 +34,9 @@ class GeodeticConverterNode(Node):
         self.declare_parameter('odom_topic', '/fmu/out/vehicle_odometry')
         self.declare_parameter('body_offset_topic', '/search_rescue/target_body_offset')
         self.declare_parameter('target_gps_topic', '/search_rescue/target_gps')
+        self.declare_parameter('verbose_detections', True)
 
+        self.verbose_detections = bool(self.get_parameter('verbose_detections').value)
         ref_lat = float(self.get_parameter('ref_lat').value)
         ref_lon = float(self.get_parameter('ref_lon').value)
         gt_flat = list(self.get_parameter('gt_casualties_ned').value)
@@ -103,9 +104,9 @@ class GeodeticConverterNode(Node):
         )
 
         gt_summary = ", ".join(
-            f"#{t['id']}(K:{t['north_m']:.1f}m, D:{t['east_m']:.1f}m)" for t in self.gt_targets
+            f"Kazazede #{t['id']} ({t['north_m']:.1f}m K, {t['east_m']:.1f}m D)" for t in self.gt_targets
         )
-        self.get_logger().info(f"Geodezik WGS84 Donusturucu Baslatildi | Ground Truth Hedefler: {gt_summary}")
+        self.get_logger().info(f"[HARİTACI - WGS84] Küresel GPS dönüştürücü hazır | Sahadaki gerçek hedefler: {gt_summary}")
 
     @classmethod
     def local_ned_to_wgs84(cls, origin_lat: float, origin_lon: float,
@@ -209,11 +210,12 @@ class GeodeticConverterNode(Node):
         gps_msg.position_covariance_type = NavSatFix.COVARIANCE_TYPE_APPROXIMATED
         self.target_gps_pub.publish(gps_msg)
 
-        self.get_logger().info(
-            f"[WGS84 HEDEF -> GT #{int(gt_id)}] Lat: {target_lat:.7f}, Lon: {target_lon:.7f} | "
-            f"NED: ({est_north:.2f}m, {est_east:.2f}m) | Irtifa: {h:.1f}m | Hata: {error_m:.2f} m",
-            throttle_duration_sec=0.5
-        )
+        if self.verbose_detections:
+            self.get_logger().info(
+                f"[HARİTACI - Anlık -> GT #{int(gt_id)}] GPS: ({target_lat:.7f}, {target_lon:.7f}) | "
+                f"Konum: ({est_north:.2f}m K, {est_east:.2f}m D) | Hata: {error_m:.2f} m",
+                throttle_duration_sec=1.0
+            )
 
 
 def main(args=None):

@@ -4,6 +4,7 @@ import os
 import time
 import cv2
 import numpy as np
+import torch
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy, DurabilityPolicy
@@ -40,10 +41,12 @@ class YoloDetectorNode(Node):
         self.declare_parameter('target_pos_topic', '/search_rescue/target_position')
         self.declare_parameter('body_offset_topic', '/search_rescue/target_body_offset')
         self.declare_parameter('model_path', default_weights)
-        self.declare_parameter('conf_threshold', 0.55)
+        self.declare_parameter('conf_threshold', 0.35)
         self.declare_parameter('blue_uniform_ratio_threshold', 0.07)
+        self.declare_parameter('min_color_saturation_ratio', 0.08)
         self.declare_parameter('edge_margin_px', 14)
-        self.declare_parameter('min_consecutive_frames', 2)
+        self.declare_parameter('min_consecutive_frames', 3)
+        self.declare_parameter('verbose_detections', True)
 
         camera_topic = self.get_parameter('camera_topic').value
         odom_topic = self.get_parameter('odom_topic').value
@@ -53,13 +56,16 @@ class YoloDetectorNode(Node):
         model_path = self.get_parameter('model_path').value
         self.conf_threshold = float(self.get_parameter('conf_threshold').value)
         self.blue_ratio_thresh = float(self.get_parameter('blue_uniform_ratio_threshold').value)
+        self.min_color_ratio = float(self.get_parameter('min_color_saturation_ratio').value)
         self.edge_margin_px = int(self.get_parameter('edge_margin_px').value)
         self.min_consec = int(self.get_parameter('min_consecutive_frames').value)
+        self.verbose_detections = bool(self.get_parameter('verbose_detections').value)
 
-        self.get_logger().info(f"YOLOv8 Modeli Yukleniyor ({model_path})...")
+        self.device = 'cuda:0' if torch.cuda.is_available() else 'cpu'
+        hw_label = torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU (Ekran karti pasif)'
         self.model = YOLO(model_path)
         self.get_logger().info(
-            "YOLOv8 Modeli Yuklendi | HSV Gorevli/Kazazede Ayrimi, Kenar Korumasi ve Pinhole Aktif."
+            f"[GÖZCÜ - YOLOv8n] Model yüklendi ({hw_label}) -> İnsan tespiti ve Mavi Görevli ayrımı hazır."
         )
 
         # Kamera Parametreleri (640x480, HFOV = 80 derece, Pitch = -90 derece yere tam dik)
@@ -93,9 +99,9 @@ class YoloDetectorNode(Node):
             depth=1
         )
 
-        # Abonelikler
+        # Abonelikler (depth=1 ile her zaman en guncel kamera karesi islenir)
         self.image_sub = self.create_subscription(
-            Image, camera_topic, self.image_callback, 10
+            Image, camera_topic, self.image_callback, 1
         )
         self.odom_sub = self.create_subscription(
             VehicleOdometry, odom_topic, self.odom_callback, qos_px4
@@ -146,15 +152,20 @@ class YoloDetectorNode(Node):
         y2_c = max(0, min(h_img, y2))
 
         if (x2_c - x1_c) < 6 or (y2_c - y1_c) < 6:
-            return False, 0.0
+            return False, 0.0, True
 
         crop = bgr_frame[y1_c:y2_c, x1_c:x2_c]
         hsv_crop = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
 
-        # Mavi uniforma araligi (OpenCV HSV: H in [95..135], S >= 75, V >= 45)
+        # 1) Golge / Gri zemin elenmesi: Insan modelinde ten+kiyafet doygunlugu (S>=35) yuksektir (~%63), golgede %0'dir
+        colored_mask = hsv_crop[:, :, 1] >= 35
+        colored_ratio = float(np.count_nonzero(colored_mask)) / float(crop.shape[0] * crop.shape[1])
+
+        # 2) Mavi uniforma araligi (OpenCV HSV: H in [95..135], S >= 75, V >= 45)
         blue_mask = cv2.inRange(hsv_crop, (95, 75, 45), (135, 255, 255))
         blue_ratio = float(np.count_nonzero(blue_mask)) / float(crop.shape[0] * crop.shape[1])
-        return (blue_ratio >= self.blue_ratio_thresh), blue_ratio
+        is_shadow = (colored_ratio < self.min_color_ratio)
+        return (blue_ratio >= self.blue_ratio_thresh), blue_ratio, is_shadow
 
     def is_touching_border(self, x1: int, y1: int, x2: int, y2: int) -> bool:
         """
@@ -216,7 +227,9 @@ class YoloDetectorNode(Node):
             else:
                 cv_image = frame.copy()
 
-            results = self.model(cv_image, classes=[0], conf=self.conf_threshold, verbose=False)
+            results = self.model(
+                cv_image, classes=[0], conf=self.conf_threshold, device=self.device, verbose=False
+            )
             annotated_frame = cv_image.copy()
             h = abs(self.drone_z)
 
@@ -232,7 +245,10 @@ class YoloDetectorNode(Node):
                     x1, y1, x2, y2 = int(xyxy[0]), int(xyxy[1]), int(xyxy[2]), int(xyxy[3])
                     u = (xyxy[0] + xyxy[2]) / 2.0
                     v = (xyxy[1] + xyxy[3]) / 2.0
-                    is_worker, blue_ratio = self.classify_blue_uniform(cv_image, x1, y1, x2, y2)
+                    is_worker, blue_ratio, is_shadow = self.classify_blue_uniform(cv_image, x1, y1, x2, y2)
+                    if is_shadow:
+                        # IHA'nin yerdeki gri golgesi veya sinir cizgisi -> Yok say
+                        continue
 
                     dx_level, dy_level, target_x, target_y = None, None, None, None
                     if self.odometry_received and h > 0.5:
@@ -266,11 +282,14 @@ class YoloDetectorNode(Node):
                             annotated_frame, label, (max(5, x1), max(20, y1 - 8)),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.52, box_color, 2
                         )
-                        self.get_logger().info(
-                            f"[GOREVLI PERSONEL] Mavi uniformali personel "
-                            f"(Mavi orani: %{blue_ratio * 100:.1f}, Skor: {conf:.2f}) -> Atlandi.",
-                            throttle_duration_sec=2.0
-                        )
+                        if is_worker:
+                            loc_str = f" (~{target_x:.1f}m K, {target_y:.1f}m D)" if target_x is not None else ""
+                            self.get_logger().info(
+                                f"[GÖZCÜ] Mavi üniformalı Kurtarma Görevlisi görüldü{loc_str} "
+                                f"(Mavi oranı: %{blue_ratio * 100:.0f}, Güven: %{conf * 100:.0f}) "
+                                f"-> Yaralı değil, atlandı (durmadan devam ediliyor).",
+                                throttle_duration_sec=8.0
+                            )
                         continue
 
                     if self.is_touching_border(x1, y1, x2, y2):
@@ -331,11 +350,12 @@ class YoloDetectorNode(Node):
                             offset_msg.point.z = float(h)
                             self.body_offset_pub.publish(offset_msg)
 
-                            self.get_logger().info(
-                                f"[KAZAZEDE TESPIT] Kuzey(X): {target_x:.2f} m | "
-                                f"Dogu(Y): {target_y:.2f} m | Irtifa: {h:.2f} m | Skor: {conf:.2f}",
-                                throttle_duration_sec=0.5
-                            )
+                            if self.verbose_detections:
+                                self.get_logger().info(
+                                    f"[GÖZCÜ - Anlık] Kuzey: {target_x:.2f} m | "
+                                    f"Doğu: {target_y:.2f} m | İrtifa: {h:.2f} m | Güven: %{conf * 100:.0f}",
+                                    throttle_duration_sec=1.0
+                                )
 
             if not casualty_seen_this_frame:
                 self.consec_casualty_count = 0
