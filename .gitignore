@@ -12,14 +12,18 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 
-# TUBITAK Rapor ve Basvuru Belgeleri (Kod deposuna dahil edilmez)
+# Resmi Akademik Raporlar (KTU Tezi ve TUBITAK 2209-A Belgeleri - Kod deposuna dahil edilmez)
+belgeler/
 TUBITAK_*.docx
 TUBITAK_*.pdf
 TUBITAK_*.txt
 TUBITAK_Yukleme_Gorselleri/
-t_bi_tak_2209_a_proje_ve_kodlama_haf_zas.md
+KTU_Muhendislik_Tasarimi_Tez/
 
-# Derlenmis TensorRT / ONNX Ciktilar ve Otomatik Indirilen Agirliklar
+# Derlenmis TensorRT / ONNX Ciktilar ve Otomatik Indirilen Model Agirliklari (weights/)
+weights/*.pt
+weights/*.onnx
+weights/*.engine
 *.pt
 *.onnx
 *.engine

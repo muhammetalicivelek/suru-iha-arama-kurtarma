@@ -118,14 +118,16 @@ pip3 install --user --break-system-packages -r "${WS_DIR}/requirements.txt"
 # Ultralytics kurulumu numpy>=2 yükseltmesi yaptıysa ROS 2 Jazzy uyumu için 1.26.4'e sabitle:
 pip3 install --user --break-system-packages "numpy==1.26.4"
 
-# YOLOv8n ve GPU destekli YOLOv8m ağırlık dosyalarını çalışma alanı köküne önceden indir
-cd "$WS_DIR"
+# YOLOv8n ve GPU destekli YOLOv8m ağırlık dosyalarını weights/ klasörüne önceden indir
+mkdir -p "${WS_DIR}/weights"
+cd "${WS_DIR}/weights"
 for y_model in yolov8n.pt yolov8m.pt yolov8m-pose.pt; do
-    if [ ! -f "${WS_DIR}/${y_model}" ]; then
-        echo -e "${YELLOW}  -> ${y_model} model ağırlığı indiriliyor...${NC}"
-        python3 -c "from ultralytics import YOLO; YOLO('${WS_DIR}/${y_model}')"
+    if [ ! -f "${WS_DIR}/weights/${y_model}" ]; then
+        echo -e "${YELLOW}  -> ${y_model} model ağırlığı weights/ klasörüne indiriliyor...${NC}"
+        python3 -c "from ultralytics import YOLO; YOLO('${WS_DIR}/weights/${y_model}')"
     fi
 done
+cd "$WS_DIR"
 
 # ------------------------------------------------------------------------------
 # ADIM 4: px4_msgs Paketinin Klonlanması

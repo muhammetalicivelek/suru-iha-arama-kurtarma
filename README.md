@@ -16,7 +16,7 @@ Bu projede **ROS 2 Jazzy**, **Gazebo Harmonic (250 Hz ODE)** ve **PX4 Autopilot 
 3. **Ayak Temas Noktası Seçimli 3B Eğim Düzeltmeli Kamera Geometrisi ve WGS84 Konumlandırma:** Yerde yatan kazazedelerde gövde merkezi, **ayakta yürüyen hareketli kazazedelerde** ise doğrudan `Z = 0` zemine basan **ayak bileği noktası** seçilerek İHA'nın `Roll/Pitch/Yaw` açılarıyla düzeltilir ve küresel **WGS84 (Enlem/Boylam)** GPS koordinatına dönüştürülür (`0,34 m` ortalama yatay hata `< 1,0 m`).
 4. **Dinamik Mesafe Korumalı 2 Saniye Hover Doğrulaması ve Tekilleştirme Hafızası:** Yeni kazazede algılandığında İHA optimal eğik görüş mesafesinde (`2,15 m`) fren yapar (`VERIFY_HOVER`); yürüyen kazazede İHA'nın dik altındaki kör noktaya yaklaşırsa dinamik olarak geri kayarak görüş açısını korur, 2 saniye boyunca konum ortalaması alır ve tekilleştirme hafızasına kaydederek taramaya kaldığı yerden devam eder.
 
-![Sistem Mimarisi](sekil1_sistem_mimarisi.png)
+![Sistem Mimarisi](docs/gorseller/sekil1_sistem_mimarisi.png)
 
 ---
 
@@ -27,8 +27,18 @@ swarm_ws/
 ├── README.md                          # Kurulum, çalıştırma ve mimari rehberi (Bu dosya)
 ├── kurulum.sh                         # Sıfırdan kurulum ve model bağlama otomasyon betiği
 ├── requirements.txt                   # Python kütüphaneleri (YOLOv8, OpenCV, NumPy 1.26.4)
-├── TERMINAL_KOMUTLARI.md              # Hızlı terminal çalıştırma özet sayfası
-├── KODLAMA_PLANLAMASI_ASAMA_1_2_3.md  # Aşama 1, 2 ve 3 geliştirme yol haritası
+├── docs/                              # Teknik dokümantasyon, planlama ve mimari görseller
+│   ├── TERMINAL_KOMUTLARI.md          # Hızlı terminal çalıştırma özet sayfası
+│   ├── KODLAMA_PLANLAMASI_ASAMA_1_2_3.md  # Aşama 1, 2, 3 ve gece modu geliştirme yol haritası
+│   └── gorseller/
+│       └── sekil1_sistem_mimarisi.png # Sistem mimarisi diyagramı
+├── weights/                           # YOLOv8 model ağırlıkları (kurulum.sh ile otomatik indirilir)
+│   ├── yolov8m-pose.pt                # GPU iskelet ve ayak temas noktası tespit modeli
+│   ├── yolov8m.pt                     # GPU kutu tespit modeli
+│   └── yolov8n.pt                     # CPU yedek hafif tespit modeli
+├── belgeler/                          # Resmi akademik raporlar (Yerel, Git deposuna dahil edilmez)
+│   ├── KTU_Muhendislik_Tasarimi_Tez/  # KTÜ Mühendislik Tasarımı Tezi (.docx, .pdf, şekiller, betikler)
+│   └── TUBITAK_2209A/                 # TÜBİTAK 2209-A başvuru formu ve görselleri
 └── src/
     ├── worlds/
     │   ├── search_rescue.sdf          # 80x80 m saha (220x220 m arazi), 5 kazazede (3 sabit + 2 yürüyen), 3 görevli

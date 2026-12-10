@@ -31,8 +31,14 @@ class YoloDetectorNode(Node):
             candidate_names = ['yolov8n-pose.pt', 'yolov8n.pt']
 
         default_weights = 'yolov8n.pt'
+        search_dirs = [
+            os.path.join(ws_root, 'weights'),
+            os.path.join(home_root, 'weights'),
+            ws_root,
+            home_root,
+        ]
         for cand_name in candidate_names:
-            for root_dir in [ws_root, home_root]:
+            for root_dir in search_dirs:
                 cand_path = os.path.join(root_dir, cand_name)
                 if os.path.exists(cand_path):
                     default_weights = cand_path
