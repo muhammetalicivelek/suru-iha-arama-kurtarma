@@ -27,9 +27,8 @@ swarm_ws/
 ├── README.md                          # Kurulum, çalıştırma ve mimari rehberi (Bu dosya)
 ├── kurulum.sh                         # Sıfırdan kurulum ve model bağlama otomasyon betiği
 ├── requirements.txt                   # Python kütüphaneleri (YOLOv8, OpenCV, NumPy 1.26.4)
-├── docs/                              # Teknik dokümantasyon, planlama ve mimari görseller
+├── docs/                              # Teknik dokümantasyon ve mimari görseller
 │   ├── TERMINAL_KOMUTLARI.md          # Hızlı terminal çalıştırma özet sayfası
-│   ├── KODLAMA_PLANLAMASI_ASAMA_1_2_3.md  # Aşama 1, 2, 3 ve gece modu geliştirme yol haritası
 │   └── gorseller/
 │       └── sekil1_sistem_mimarisi.png # Sistem mimarisi diyagramı
 ├── weights/                           # YOLOv8 model ağırlıkları (kurulum.sh ile otomatik indirilir)

@@ -12,6 +12,10 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 
+# Kisisel Gelistirme / Kodlama Planlama Notlari (Yerelde korunur, GitHub'a gonderilmez)
+docs/KODLAMA_PLANLAMASI_ASAMA_1_2_3.md
+KODLAMA_PLANLAMASI_*.md
+
 # Resmi Akademik Raporlar (KTU Tezi ve TUBITAK 2209-A Belgeleri - Kod deposuna dahil edilmez)
 belgeler/
 TUBITAK_*.docx
