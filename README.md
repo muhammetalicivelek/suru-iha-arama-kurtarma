@@ -1,6 +1,6 @@
 # 🚁 Afet Arama-Kurtarma Operasyonları İçin Merkeziyetsiz Sürü İHA Simülasyonu, Uçta Yapay Zekâlı Hedef Tespiti ve Kamera Geometrisiyle Zemin Konumlandırması
 
-**Karadeniz Teknik Üniversitesi — Lisans Bitirme Projesi & TÜBİTAK 2209-A Araştırma Projesi**
+**Karadeniz Teknik Üniversitesi — Bilgisayar Mühendisliği Lisans Bitirme Projesi**
 * **Proje Ekibi:** Muhammet Ali Civelek, Erkan Sert, Melih Çakmak
 * **Akademik Danışman:** Öğr. Gör. / Dr. Bahar Hatipoğlu Yılmaz
 
